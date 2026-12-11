@@ -1,0 +1,1263 @@
+package com.lucid.player
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Outline
+import android.media.AudioManager
+import android.media.MediaScannerConnection
+import android.media.audiofx.AudioEffect
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewOutlineProvider
+import android.view.WindowInsets
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.PopupMenu
+import android.widget.ProgressBar
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.roundToInt
+
+class MainActivity : Activity() {
+
+    private companion object {
+        const val REQ_PERMS = 1
+        const val TAB_LISTS = 0
+        const val TAB_SONGS = 1
+        const val TAB_ARTISTS = 2
+        const val TAB_ALBUMS = 3
+        val AUDIO_EXT = arrayOf(".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus", ".wma", ".amr", ".mid")
+    }
+
+    // ---------------------------------------------------------------- trạng thái
+    private var service: PlayerService? = null
+    private var songs: List<Song> = emptyList()
+    private lateinit var store: LibraryStore
+    private lateinit var audio: AudioManager
+    private val handler = Handler(Looper.getMainLooper())
+
+    private var tabIndex = TAB_LISTS
+    private var searching = false
+    private var detailOpen = false
+    private var scanOpen = false
+    private var nowOpen = false
+    private var scanning = false
+    private var detailSongs: List<Song> = emptyList()
+    private var backCallback: Any? = null
+
+    private var seeking = false
+    private var volumeTouching = false
+    private var shownArt: Bitmap? = null
+    private var lastPlayingId = -1L
+
+    // ---------------------------------------------------------------- views: gốc + trang chủ
+    private lateinit var root: FrameLayout
+    private lateinit var homeRoot: View
+    private lateinit var titleBar: View
+    private lateinit var searchBar: View
+    private lateinit var searchInput: EditText
+    private lateinit var btnSearch: ImageButton
+    private lateinit var btnMenu: ImageButton
+    private lateinit var btnSearchCancel: TextView
+    private lateinit var tabs: LinearLayout
+    private lateinit var tabIndicator: View
+    private lateinit var tabViews: List<TextView>
+    private lateinit var listLists: ListView
+    private lateinit var listSongs: ListView
+    private lateinit var listArtists: ListView
+    private lateinit var listAlbums: ListView
+    private lateinit var listSearch: ListView
+    private lateinit var emptyText: TextView
+    private lateinit var songsCount: TextView
+    private lateinit var artistsCount: TextView
+    private lateinit var albumsCount: TextView
+
+    private lateinit var adLists: SongAdapter
+    private lateinit var adSongs: SongAdapter
+    private lateinit var adArtists: SongAdapter
+    private lateinit var adAlbums: SongAdapter
+    private lateinit var adSearch: SongAdapter
+    private lateinit var adDetail: SongAdapter
+
+    // ---------------------------------------------------------------- views: mini player
+    private lateinit var miniPlayer: View
+    private lateinit var miniProgress: ProgressBar
+    private lateinit var miniArt: ImageView
+    private lateinit var miniTitle: TextView
+    private lateinit var miniArtist: TextView
+    private lateinit var miniPlay: ImageButton
+    private lateinit var miniNext: ImageButton
+    private lateinit var miniQueue: ImageButton
+
+    // ---------------------------------------------------------------- views: chi tiết
+    private lateinit var detailRoot: View
+    private lateinit var detailBack: ImageButton
+    private lateinit var detailTitle: TextView
+    private lateinit var detailInfo: View
+    private lateinit var detailCover: ImageView
+    private lateinit var detailName: TextView
+    private lateinit var detailSub: TextView
+    private lateinit var detailCount: TextView
+    private lateinit var btnPlayAll: TextView
+    private lateinit var detailList: ListView
+    private lateinit var detailEmpty: TextView
+
+    // ---------------------------------------------------------------- views: quét nhạc
+    private lateinit var scanRoot: View
+    private lateinit var scanBack: ImageButton
+    private lateinit var scanNote: ImageView
+    private lateinit var scanSpinner: ProgressBar
+    private lateinit var scanStatus: TextView
+    private lateinit var scanFilter: Switch
+    private lateinit var scanSkipRow: View
+    private lateinit var scanButton: TextView
+
+    // ---------------------------------------------------------------- views: đang phát (bản đầu)
+    private lateinit var nowRoot: View
+    private lateinit var nowTopBar: View
+    private lateinit var btnCollapse: ImageButton
+    private lateinit var glow: GlowBackground
+    private lateinit var cover: ImageView
+    private lateinit var avatar: ImageView
+    private lateinit var tvTitle: TextView
+    private lateinit var tvArtist: TextView
+    private lateinit var seek: SeekBar
+    private lateinit var timeNow: TextView
+    private lateinit var timeTotal: TextView
+    private lateinit var btnShuffle: ImageButton
+    private lateinit var btnPrev: ImageButton
+    private lateinit var btnPlay: ImageButton
+    private lateinit var btnNext: ImageButton
+    private lateinit var btnRepeat: ImageButton
+    private lateinit var btnAdd: ImageButton
+    private lateinit var volume: SeekBar
+
+    private fun <T : View> v(id: Int): T = findViewById(id)
+
+    // ---------------------------------------------------------------- kết nối service
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            val s = (binder as PlayerService.LocalBinder).service
+            service = s
+            s.onChange = { render() }
+            ensureQueue()
+            render()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            service = null
+        }
+    }
+
+    private val tick = object : Runnable {
+        override fun run() {
+            val s = service
+            if (s != null && s.current != null) {
+                val pos = s.position()
+                if (miniPlayer.visibility == View.VISIBLE) miniProgress.progress = pos
+                if (nowOpen && !seeking) {
+                    seek.progress = pos
+                    timeNow.text = formatTime(pos)
+                }
+            }
+            if (nowOpen && !volumeTouching) {
+                val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                if (max > 0) volume.progress = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max
+            }
+            handler.postDelayed(this, 400)
+        }
+    }
+
+    // ================================================================ vòng đời
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setupEdgeToEdge()
+        setContentView(R.layout.activity_main)
+        volumeControlStream = AudioManager.STREAM_MUSIC
+        audio = getSystemService(AudioManager::class.java)
+        store = LibraryStore(this)
+
+        bindViews()
+        setupInsets()
+        setupHome()
+        setupDetail()
+        setupScan()
+        setupNowPlaying()
+
+        showTab(TAB_LISTS)
+        renderLibrary()
+
+        // Xin quyền ngay khi mở app: đọc nhạc + (Android 13+) POST_NOTIFICATIONS
+        if (savedInstanceState == null) requestStartupPermissions()
+        if (hasAudioPermission()) refreshLibrary(null)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        startService(Intent(this, PlayerService::class.java))
+        bindService(Intent(this, PlayerService::class.java), connection, Context.BIND_AUTO_CREATE)
+        handler.post(tick)
+        if (songs.isEmpty() && hasAudioPermission()) refreshLibrary(null)
+    }
+
+    override fun onStop() {
+        handler.removeCallbacks(tick)
+        service?.savePosition()
+        service?.onChange = null
+        service = null
+        try {
+            unbindService(connection)
+        } catch (e: IllegalArgumentException) {
+        }
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        unregisterBackCallback()
+        super.onDestroy()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun setupEdgeToEdge() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+        } else {
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        }
+    }
+
+    // ================================================================ quyền
+
+    private fun audioPermission(): String =
+        if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+
+    private fun hasAudioPermission(): Boolean =
+        checkSelfPermission(audioPermission()) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestStartupPermissions() {
+        val need = ArrayList<String>()
+        if (!hasAudioPermission()) need.add(audioPermission())
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            need.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (need.isNotEmpty()) requestPermissions(need.toTypedArray(), REQ_PERMS)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (hasAudioPermission()) refreshLibrary(null) else updateEmpty()
+    }
+
+    // ================================================================ khởi tạo view
+
+    private fun bindViews() {
+        root = v(R.id.root)
+        homeRoot = v(R.id.homeRoot)
+        titleBar = v(R.id.titleBar)
+        searchBar = v(R.id.searchBar)
+        searchInput = v(R.id.searchInput)
+        btnSearch = v(R.id.btnSearch)
+        btnMenu = v(R.id.btnMenu)
+        btnSearchCancel = v(R.id.btnSearchCancel)
+        tabs = v(R.id.tabs)
+        tabIndicator = v(R.id.tabIndicator)
+        tabViews = listOf(
+            v<TextView>(R.id.tabLists), v<TextView>(R.id.tabSongs),
+            v<TextView>(R.id.tabArtists), v<TextView>(R.id.tabAlbums)
+        )
+        listLists = v(R.id.listLists)
+        listSongs = v(R.id.listSongs)
+        listArtists = v(R.id.listArtists)
+        listAlbums = v(R.id.listAlbums)
+        listSearch = v(R.id.listSearch)
+        emptyText = v(R.id.emptyText)
+
+        miniPlayer = v(R.id.miniPlayer)
+        miniProgress = v(R.id.miniProgress)
+        miniArt = v(R.id.miniArt)
+        miniTitle = v(R.id.miniTitle)
+        miniArtist = v(R.id.miniArtist)
+        miniPlay = v(R.id.miniPlay)
+        miniNext = v(R.id.miniNext)
+        miniQueue = v(R.id.miniQueue)
+
+        detailRoot = v(R.id.detailRoot)
+        detailBack = v(R.id.detailBack)
+        detailTitle = v(R.id.detailTitle)
+        detailInfo = v(R.id.detailInfo)
+        detailCover = v(R.id.detailCover)
+        detailName = v(R.id.detailName)
+        detailSub = v(R.id.detailSub)
+        detailCount = v(R.id.detailCount)
+        btnPlayAll = v(R.id.btnPlayAll)
+        detailList = v(R.id.detailList)
+        detailEmpty = v(R.id.detailEmpty)
+
+        scanRoot = v(R.id.scanRoot)
+        scanBack = v(R.id.scanBack)
+        scanNote = v(R.id.scanNote)
+        scanSpinner = v(R.id.scanSpinner)
+        scanStatus = v(R.id.scanStatus)
+        scanFilter = v(R.id.scanFilter)
+        scanSkipRow = v(R.id.scanSkipRow)
+        scanButton = v(R.id.scanButton)
+
+        nowRoot = v(R.id.nowRoot)
+        nowTopBar = v(R.id.nowTopBar)
+        btnCollapse = v(R.id.btnCollapse)
+        glow = v(R.id.glow)
+        cover = v(R.id.cover)
+        avatar = v(R.id.avatar)
+        tvTitle = v(R.id.title)
+        tvArtist = v(R.id.artist)
+        seek = v(R.id.seek)
+        timeNow = v(R.id.timeNow)
+        timeTotal = v(R.id.timeTotal)
+        btnShuffle = v(R.id.btnShuffle)
+        btnPrev = v(R.id.btnPrev)
+        btnPlay = v(R.id.btnPlay)
+        btnNext = v(R.id.btnNext)
+        btnRepeat = v(R.id.btnRepeat)
+        btnAdd = v(R.id.btnAdd)
+        volume = v(R.id.volume)
+
+        adLists = SongAdapter(this)
+        adSongs = SongAdapter(this)
+        adArtists = SongAdapter(this)
+        adAlbums = SongAdapter(this)
+        adSearch = SongAdapter(this)
+        adDetail = SongAdapter(this)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pinInsets(view: View, withIme: Boolean, topOnly: Boolean) {
+        val bl = view.paddingLeft
+        val bt = view.paddingTop
+        val br = view.paddingRight
+        val bb = view.paddingBottom
+        view.setOnApplyWindowInsetsListener { target, insets ->
+            var l = 0
+            var t = 0
+            var r = 0
+            var b = 0
+            if (Build.VERSION.SDK_INT >= 30) {
+                val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                l = i.left
+                t = i.top
+                r = i.right
+                b = i.bottom
+                if (withIme) {
+                    val ime = insets.getInsets(WindowInsets.Type.ime()).bottom
+                    if (ime > b) b = ime
+                }
+            } else {
+                l = insets.systemWindowInsetLeft
+                t = insets.systemWindowInsetTop
+                r = insets.systemWindowInsetRight
+                b = insets.systemWindowInsetBottom
+            }
+            if (topOnly) {
+                target.setPadding(bl + l, bt + t, br + r, bb)
+            } else {
+                target.setPadding(bl + l, bt + t, br + r, bb + b)
+            }
+            insets
+        }
+    }
+
+    private fun setupInsets() {
+        pinInsets(homeRoot, true, false)
+        pinInsets(detailRoot, false, false)
+        pinInsets(scanRoot, false, false)
+        pinInsets(v<View>(R.id.content), false, false)
+        pinInsets(nowTopBar, false, true)
+    }
+
+    private fun clipRound(view: View, radiusDp: Float) {
+        val radius = radiusDp * resources.displayMetrics.density
+        view.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(target: View, outline: Outline) {
+                outline.setRoundRect(0, 0, target.width, target.height, radius)
+            }
+        }
+        view.clipToOutline = true
+    }
+
+    private fun clipCircle(view: View) {
+        view.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(target: View, outline: Outline) {
+                outline.setOval(0, 0, target.width, target.height)
+            }
+        }
+        view.clipToOutline = true
+    }
+
+    // ================================================================ trang chủ
+
+    private fun setupHome() {
+        for (i in tabViews.indices) {
+            tabViews[i].setOnClickListener { showTab(i) }
+        }
+        tabs.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeIndicator(false) }
+
+        val inflater = LayoutInflater.from(this)
+
+        val songsHeader = inflater.inflate(R.layout.view_list_header, listSongs, false)
+        songsCount = songsHeader.findViewById(R.id.headerCount)
+        val shuffleBtn = songsHeader.findViewById<View>(R.id.headerShuffle)
+        shuffleBtn.visibility = View.VISIBLE
+        shuffleBtn.setOnClickListener { service?.playShuffled(songs) }
+        listSongs.addHeaderView(songsHeader, null, false)
+
+        val artistsHeader = inflater.inflate(R.layout.view_list_header, listArtists, false)
+        artistsCount = artistsHeader.findViewById(R.id.headerCount)
+        listArtists.addHeaderView(artistsHeader, null, false)
+
+        val albumsHeader = inflater.inflate(R.layout.view_list_header, listAlbums, false)
+        albumsCount = albumsHeader.findViewById(R.id.headerCount)
+        listAlbums.addHeaderView(albumsHeader, null, false)
+
+        listLists.adapter = adLists
+        listSongs.adapter = adSongs
+        listArtists.adapter = adArtists
+        listAlbums.adapter = adAlbums
+        listSearch.adapter = adSearch
+
+        listLists.setOnItemClickListener { parent, _, position, _ ->
+            val row = parent.getItemAtPosition(position) as? Row
+            if (row != null) onRowClick(row, songs)
+        }
+        listSongs.setOnItemClickListener { parent, _, position, _ ->
+            val row = parent.getItemAtPosition(position) as? Row
+            if (row != null) onRowClick(row, songs)
+        }
+        listArtists.setOnItemClickListener { parent, _, position, _ ->
+            val row = parent.getItemAtPosition(position) as? Row
+            if (row != null) onRowClick(row, songs)
+        }
+        listAlbums.setOnItemClickListener { parent, _, position, _ ->
+            val row = parent.getItemAtPosition(position) as? Row
+            if (row != null) onRowClick(row, songs)
+        }
+        listSearch.setOnItemClickListener { parent, _, position, _ ->
+            val row = parent.getItemAtPosition(position) as? Row
+            if (row != null) onRowClick(row, songs)
+        }
+
+        listSongs.setOnItemLongClickListener { parent, _, position, _ ->
+            val row = parent.getItemAtPosition(position) as? Row
+            onSongLongClick(row)
+        }
+        listSearch.setOnItemLongClickListener { parent, _, position, _ ->
+            val row = parent.getItemAtPosition(position) as? Row
+            onSongLongClick(row)
+        }
+        listLists.setOnItemLongClickListener { parent, _, position, _ ->
+            val row = parent.getItemAtPosition(position) as? Row
+            if (row != null && row.tag.startsWith("pl:")) {
+                confirmDeletePlaylist(row.tag.substring(3).toLongOrNull() ?: -1L)
+                true
+            } else {
+                false
+            }
+        }
+
+        btnSearch.setOnClickListener { openSearch() }
+        btnSearchCancel.setOnClickListener { closeSearch() }
+        btnMenu.setOnClickListener { showMenu() }
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                runSearch(s?.toString() ?: "")
+            }
+        })
+        searchInput.setOnEditorActionListener { _, _, _ ->
+            hideKeyboard()
+            true
+        }
+        emptyText.setOnClickListener {
+            if (!hasAudioPermission()) requestStartupPermissions() else openScan()
+        }
+
+        miniPlayer.setOnClickListener { openNow() }
+        miniPlay.setOnClickListener { service?.toggle() }
+        miniNext.setOnClickListener { service?.next() }
+        miniQueue.setOnClickListener { openQueue() }
+        clipRound(miniArt, 10f)
+    }
+
+    private fun showTab(i: Int) {
+        tabIndex = i
+        val lists = listOf(listLists, listSongs, listArtists, listAlbums)
+        for (k in lists.indices) {
+            lists[k].visibility = if (k == i && !searching) View.VISIBLE else View.GONE
+        }
+        for (k in tabViews.indices) {
+            tabViews[k].alpha = if (k == i) 1f else 0.55f
+        }
+        placeIndicator(true)
+        updateEmpty()
+    }
+
+    private fun placeIndicator(animate: Boolean) {
+        val w = tabs.width / 4f
+        if (w <= 0f) return
+        val indicatorWidth = 28f * resources.displayMetrics.density
+        val x = tabIndex * w + (w - indicatorWidth) / 2f
+        if (animate) {
+            tabIndicator.animate().translationX(x).setDuration(180).start()
+        } else {
+            tabIndicator.translationX = x
+        }
+    }
+
+    private fun updateEmpty() {
+        if (searching) {
+            val q = searchInput.text.toString().trim()
+            val none = adSearch.getCount() == 0
+            emptyText.visibility = if (none) View.VISIBLE else View.GONE
+            emptyText.text = getString(if (q.isEmpty()) R.string.search_empty else R.string.no_result)
+            return
+        }
+        val empty = songs.isEmpty() && tabIndex != TAB_LISTS
+        emptyText.visibility = if (empty) View.VISIBLE else View.GONE
+        emptyText.text = getString(R.string.empty_library)
+    }
+
+    // ================================================================ dữ liệu thư viện
+
+    private fun refreshLibrary(done: (() -> Unit)?) {
+        if (!hasAudioPermission()) {
+            renderLibrary()
+            done?.invoke()
+            return
+        }
+        Thread {
+            val list = MusicRepository.load(applicationContext)
+            runOnUiThread {
+                songs = list
+                ensureQueue()
+                renderLibrary()
+                done?.invoke()
+            }
+        }.start()
+    }
+
+    private fun ensureQueue() {
+        val s = service ?: return
+        if (songs.isNotEmpty() && s.queue.isEmpty()) s.setQueue(songs)
+    }
+
+    private fun songRow(s: Song, sub: String): Row = Row("song:${s.id}", s.title, sub)
+
+    private fun renderLibrary() {
+        renderLists()
+        songsCount.text = getString(R.string.n_songs, songs.size)
+        adSongs.setRows(songs.map { songRow(it, it.artist) })
+
+        val artists = Library.artists(songs)
+        artistsCount.text = getString(R.string.n_artists, artists.size)
+        adArtists.setRows(artists.map {
+            Row(
+                "artist:${it.name}", it.name,
+                getString(R.string.artist_info, it.songs.size, it.albumCount),
+                thumb = it.songs[0], placeholder = R.drawable.ic_person
+            )
+        })
+
+        val albums = Library.albums(songs)
+        albumsCount.text = getString(R.string.n_albums, albums.size)
+        adAlbums.setRows(albums.map {
+            Row("album:${it.albumId}", it.name, it.artist, thumb = it.songs[0], placeholder = R.drawable.ic_person)
+        })
+        updateEmpty()
+    }
+
+    private fun recentSongs(): List<Song> {
+        val byId = songs.associateBy { it.id }
+        return store.recent().mapNotNull { byId[it] }
+    }
+
+    private fun addedSongs(): List<Song> {
+        val monthAgo = System.currentTimeMillis() / 1000L - 30L * 24L * 3600L
+        return songs.filter { it.dateAdded >= monthAgo }.sortedByDescending { it.dateAdded }.take(100)
+    }
+
+    private fun favoriteSongs(): List<Song> {
+        val byId = songs.associateBy { it.id }
+        return store.favorites().mapNotNull { byId[it] }
+    }
+
+    private fun playlistSongs(id: Long): List<Song> {
+        val byId = songs.associateBy { it.id }
+        return store.playlistSongs(id).mapNotNull { byId[it] }
+    }
+
+    private fun renderLists() {
+        val rows = ArrayList<Row>()
+        rows.add(Row("recent", getString(R.string.list_recent), getString(R.string.n_songs, recentSongs().size)))
+        rows.add(Row("added", getString(R.string.list_added), getString(R.string.n_songs, addedSongs().size)))
+        rows.add(Row("folders", getString(R.string.list_folders), getString(R.string.n_folders, Library.folders(songs).size)))
+        rows.add(Row("new", getString(R.string.list_new), "", section = true))
+        rows.add(Row("fav", getString(R.string.list_fav), getString(R.string.n_songs, favoriteSongs().size)))
+        for (p in store.playlists()) {
+            rows.add(Row("pl:${p.id}", p.name, getString(R.string.n_songs, playlistSongs(p.id).size)))
+        }
+        adLists.setRows(rows)
+    }
+
+    // ================================================================ bấm vào dòng
+
+    private fun onRowClick(row: Row, queueSongs: List<Song>) {
+        val tag = row.tag
+        when {
+            tag.startsWith("song:") -> {
+                val id = tag.substring(5).toLongOrNull() ?: return
+                val idx = queueSongs.indexOfFirst { it.id == id }
+                if (idx >= 0) service?.playFrom(queueSongs, idx)
+            }
+            tag == "recent" -> openDetail(getString(R.string.list_recent), recentSongs(), null, "", "")
+            tag == "added" -> openDetail(getString(R.string.list_added), addedSongs(), null, "", "")
+            tag == "fav" -> openDetail(getString(R.string.list_fav), favoriteSongs(), null, "", "")
+            tag == "folders" -> showFolderPicker()
+            tag == "new" -> promptNewPlaylist(null)
+            tag.startsWith("pl:") -> {
+                val id = tag.substring(3).toLongOrNull() ?: return
+                val name = store.playlists().firstOrNull { it.id == id }?.name ?: ""
+                openDetail(name, playlistSongs(id), null, "", "")
+            }
+            tag.startsWith("artist:") -> {
+                val name = tag.substring(7)
+                val list = songs.filter { it.artist == name }
+                if (list.isNotEmpty()) {
+                    openDetail(name, list, list[0], name, getString(R.string.artist_info, list.size, list.map { it.albumId }.distinct().size))
+                }
+            }
+            tag.startsWith("album:") -> {
+                val id = tag.substring(6).toLongOrNull() ?: return
+                val list = songs.filter { it.albumId == id }
+                if (list.isNotEmpty()) openDetail(list[0].album, list, list[0], list[0].album, list[0].artist)
+            }
+        }
+    }
+
+    private fun onSongLongClick(row: Row?): Boolean {
+        if (row == null || !row.tag.startsWith("song:")) return false
+        val id = row.tag.substring(5).toLongOrNull() ?: return false
+        val song = songs.firstOrNull { it.id == id } ?: return false
+        showSongMenu(song)
+        return true
+    }
+
+    private fun showSongMenu(song: Song) {
+        val fav = store.isFavorite(song.id)
+        val items = arrayOf<CharSequence>(
+            getString(if (fav) R.string.remove_fav else R.string.add_fav),
+            getString(R.string.add_to_playlist)
+        )
+        AlertDialog.Builder(this)
+            .setTitle(song.title)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> {
+                        store.toggleFavorite(song.id)
+                        renderLists()
+                        render()
+                    }
+                    1 -> pickPlaylist(song)
+                    else -> {}
+                }
+            }
+            .show()
+    }
+
+    private fun pickPlaylist(song: Song) {
+        val pls = store.playlists()
+        val names = ArrayList<CharSequence>()
+        for (p in pls) names.add(p.name)
+        names.add(getString(R.string.list_new))
+        AlertDialog.Builder(this)
+            .setTitle(R.string.add_to_playlist)
+            .setItems(names.toTypedArray()) { _, which ->
+                if (which < pls.size) {
+                    store.addToPlaylist(pls[which].id, song.id)
+                    Toast.makeText(this, getString(R.string.added_to_playlist, pls[which].name), Toast.LENGTH_SHORT).show()
+                    renderLists()
+                } else {
+                    promptNewPlaylist(song)
+                }
+            }
+            .show()
+    }
+
+    private fun promptNewPlaylist(song: Song?) {
+        val input = EditText(this)
+        input.setSingleLine()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.new_playlist_title)
+            .setView(input)
+            .setPositiveButton(R.string.create) { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isNotEmpty()) {
+                    val id = store.createPlaylist(name)
+                    if (song != null) store.addToPlaylist(id, song.id)
+                    renderLists()
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun confirmDeletePlaylist(id: Long) {
+        if (id < 0) return
+        AlertDialog.Builder(this)
+            .setMessage(R.string.delete_playlist)
+            .setPositiveButton(R.string.delete) { _, _ ->
+                store.deletePlaylist(id)
+                renderLists()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun showFolderPicker() {
+        val folders = Library.folders(songs)
+        if (folders.isEmpty()) return
+        val names = ArrayList<CharSequence>()
+        for (f in folders) names.add(f.name + "  (" + f.songs.size + ")")
+        AlertDialog.Builder(this)
+            .setTitle(R.string.list_folders)
+            .setItems(names.toTypedArray()) { _, which ->
+                val f = folders[which]
+                openDetail(f.name, f.songs, null, "", "")
+            }
+            .show()
+    }
+
+    // ================================================================ tìm kiếm
+
+    private fun openSearch() {
+        if (searching) return
+        searching = true
+        titleBar.visibility = View.GONE
+        searchBar.visibility = View.VISIBLE
+        for (lv in listOf(listLists, listSongs, listArtists, listAlbums)) lv.visibility = View.GONE
+        listSearch.visibility = View.VISIBLE
+        runSearch("")
+        searchInput.requestFocus()
+        val imm = getSystemService(InputMethodManager::class.java)
+        imm.showSoftInput(searchInput, 0)
+        syncBackCallback()
+    }
+
+    private fun closeSearch() {
+        if (!searching) return
+        searching = false
+        hideKeyboard()
+        searchInput.setText("")
+        searchBar.visibility = View.GONE
+        titleBar.visibility = View.VISIBLE
+        listSearch.visibility = View.GONE
+        showTab(tabIndex)
+        syncBackCallback()
+    }
+
+    private fun runSearch(q: String) {
+        val text = q.trim()
+        val results = if (text.isEmpty()) emptyList() else songs.filter {
+            it.title.contains(text, ignoreCase = true) || it.artist.contains(text, ignoreCase = true)
+        }
+        adSearch.setRows(results.map { songRow(it, it.artist) })
+        updateEmpty()
+    }
+
+    private fun hideKeyboard() {
+        val imm = getSystemService(InputMethodManager::class.java)
+        imm.hideSoftInputFromWindow(searchInput.windowToken, 0)
+    }
+
+    // ================================================================ menu ba chấm
+
+    private fun showMenu() {
+        val pm = PopupMenu(this, btnMenu)
+        pm.menu.add(0, 1, 0, R.string.menu_scan)
+        pm.menu.add(0, 2, 1, R.string.menu_effect)
+        pm.menu.add(0, 3, 2, R.string.menu_sleep)
+        pm.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> {
+                    openScan()
+                    true
+                }
+                2 -> {
+                    openAudioEffect()
+                    true
+                }
+                3 -> {
+                    showSleepDialog()
+                    true
+                }
+                else -> false
+            }
+        }
+        pm.show()
+    }
+
+    private fun openAudioEffect() {
+        val i = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL)
+        i.putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+        i.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, service?.audioSessionId() ?: 0)
+        i.putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+        try {
+            startActivity(i)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.no_effect, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showSleepDialog() {
+        val minutes = intArrayOf(0, 15, 30, 45, 60)
+        val labels = ArrayList<CharSequence>()
+        labels.add(getString(R.string.sleep_off))
+        for (k in 1 until minutes.size) labels.add(getString(R.string.sleep_minutes, minutes[k]))
+        AlertDialog.Builder(this)
+            .setTitle(R.string.sleep_title)
+            .setItems(labels.toTypedArray()) { _, which ->
+                val m = minutes[which]
+                if (m == 0) {
+                    service?.cancelSleepTimer()
+                    Toast.makeText(this, R.string.sleep_cancelled, Toast.LENGTH_SHORT).show()
+                } else {
+                    service?.startSleepTimer(m)
+                    Toast.makeText(this, getString(R.string.sleep_set, m), Toast.LENGTH_SHORT).show()
+                }
+            }
+            .show()
+    }
+
+    // ================================================================ chi tiết
+
+    private fun setupDetail() {
+        detailList.adapter = adDetail
+        detailList.setOnItemClickListener { parent, _, position, _ ->
+            val row = parent.getItemAtPosition(position) as? Row
+            if (row != null) onRowClick(row, detailSongs)
+        }
+        detailList.setOnItemLongClickListener { parent, _, position, _ ->
+            val row = parent.getItemAtPosition(position) as? Row
+            onSongLongClick(row)
+        }
+        detailBack.setOnClickListener { closeDetail() }
+        btnPlayAll.setOnClickListener { service?.playFrom(detailSongs, 0) }
+        clipRound(detailCover, 12f)
+    }
+
+    private fun openDetail(title: String, list: List<Song>, info: Song?, name: String, sub: String) {
+        detailSongs = list
+        detailTitle.text = title
+        if (info != null) {
+            detailInfo.visibility = View.VISIBLE
+            detailName.text = name
+            detailSub.text = sub
+            detailCount.text = getString(R.string.n_songs, list.size)
+            val pad = (28 * resources.displayMetrics.density).toInt()
+            detailCover.scaleType = ImageView.ScaleType.CENTER_INSIDE
+            detailCover.setPadding(pad, pad, pad, pad)
+            detailCover.setImageResource(R.drawable.ic_music_note)
+            Thread {
+                val bmp = ArtLoader.load(applicationContext, info, 400)
+                runOnUiThread {
+                    if (bmp != null && detailOpen) {
+                        detailCover.setPadding(0, 0, 0, 0)
+                        detailCover.scaleType = ImageView.ScaleType.CENTER_CROP
+                        detailCover.setImageBitmap(bmp)
+                    }
+                }
+            }.start()
+        } else {
+            detailInfo.visibility = View.GONE
+        }
+        adDetail.setRows(list.map { songRow(it, formatTime(it.durationMs.toInt())) })
+        detailEmpty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
+        btnPlayAll.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
+
+        if (!detailOpen) {
+            detailOpen = true
+            detailRoot.animate().cancel()
+            detailRoot.visibility = View.VISIBLE
+            detailRoot.translationX = root.width.toFloat()
+            detailRoot.animate().translationX(0f).setDuration(240).start()
+        }
+        syncBackCallback()
+    }
+
+    private fun closeDetail() {
+        if (!detailOpen) return
+        detailOpen = false
+        detailRoot.animate().cancel()
+        detailRoot.animate().translationX(root.width.toFloat()).setDuration(200).withEndAction {
+            if (!detailOpen) detailRoot.visibility = View.GONE
+        }.start()
+        syncBackCallback()
+    }
+
+    private fun openQueue() {
+        val s = service ?: return
+        openDetail(getString(R.string.queue_title), s.queueInPlayOrder(), null, "", "")
+    }
+
+    // ================================================================ quét nhạc
+
+    private fun setupScan() {
+        scanBack.setOnClickListener { closeScan() }
+        scanFilter.isChecked = store.filterShort
+        scanFilter.setOnCheckedChangeListener { _, checked ->
+            store.filterShort = checked
+            refreshLibrary(null)
+        }
+        scanSkipRow.setOnClickListener { showSkipFolders() }
+        scanButton.setOnClickListener { runScan() }
+    }
+
+    private fun openScan() {
+        if (scanOpen) return
+        scanOpen = true
+        if (!scanning) setScanIdle()
+        scanFilter.isChecked = store.filterShort
+        scanRoot.animate().cancel()
+        scanRoot.visibility = View.VISIBLE
+        scanRoot.translationX = root.width.toFloat()
+        scanRoot.animate().translationX(0f).setDuration(240).start()
+        syncBackCallback()
+    }
+
+    private fun closeScan() {
+        if (!scanOpen) return
+        scanOpen = false
+        scanRoot.animate().cancel()
+        scanRoot.animate().translationX(root.width.toFloat()).setDuration(200).withEndAction {
+            if (!scanOpen) scanRoot.visibility = View.GONE
+        }.start()
+        syncBackCallback()
+    }
+
+    private fun setScanIdle() {
+        scanNote.visibility = View.VISIBLE
+        scanSpinner.visibility = View.GONE
+        scanStatus.visibility = View.GONE
+        scanButton.alpha = 1f
+        scanSkipRow.alpha = 1f
+    }
+
+    private fun runScan() {
+        if (scanning) return
+        if (!hasAudioPermission()) {
+            requestStartupPermissions()
+            return
+        }
+        scanning = true
+        scanNote.visibility = View.GONE
+        scanStatus.visibility = View.GONE
+        scanSpinner.visibility = View.VISIBLE
+        scanButton.alpha = 0.5f
+        scanSkipRow.alpha = 0.5f
+
+        Thread {
+            val found = ArrayList<String>()
+            @Suppress("DEPRECATION")
+            val rootDir = Environment.getExternalStorageDirectory()
+            walkAudio(rootDir, found, 0)
+            if (found.isEmpty()) {
+                runOnUiThread { finishScan() }
+            } else {
+                val left = AtomicInteger(found.size)
+                MediaScannerConnection.scanFile(applicationContext, found.toTypedArray(), null) { _, _ ->
+                    if (left.decrementAndGet() == 0) runOnUiThread { finishScan() }
+                }
+            }
+        }.start()
+    }
+
+    private fun walkAudio(dir: File, out: MutableList<String>, depth: Int) {
+        if (depth > 8 || out.size >= 8000) return
+        val children = dir.listFiles() ?: return
+        for (f in children) {
+            if (out.size >= 8000) return
+            val name = f.name
+            if (name.startsWith(".")) continue
+            if (f.isDirectory) {
+                if (depth == 0 && name == "Android") continue
+                walkAudio(f, out, depth + 1)
+            } else {
+                val lower = name.lowercase()
+                for (ext in AUDIO_EXT) {
+                    if (lower.endsWith(ext)) {
+                        out.add(f.absolutePath)
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    private fun finishScan() {
+        refreshLibrary {
+            scanning = false
+            scanSpinner.visibility = View.GONE
+            scanNote.visibility = View.GONE
+            scanStatus.visibility = View.VISIBLE
+            scanStatus.text = getString(R.string.scan_done) + "\n" + getString(R.string.n_songs, songs.size)
+            scanButton.alpha = 1f
+            scanSkipRow.alpha = 1f
+        }
+    }
+
+    private fun showSkipFolders() {
+        val excluded = store.excludedFolders
+        val all = ArrayList<String>()
+        for (s in songs) if (!all.contains(s.folder)) all.add(s.folder)
+        for (e in excluded) if (!all.contains(e)) all.add(e)
+        all.sort()
+        if (all.isEmpty()) return
+        val labels = ArrayList<CharSequence>()
+        for (p in all) labels.add(p.substringAfterLast('/') + "\n" + p)
+        val checked = BooleanArray(all.size) { excluded.contains(all[it]) }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.skip_title)
+            .setMultiChoiceItems(labels.toTypedArray(), checked) { _, which, isChecked ->
+                checked[which] = isChecked
+            }
+            .setPositiveButton(R.string.save) { _, _ ->
+                val result = HashSet<String>()
+                for (k in all.indices) if (checked[k]) result.add(all[k])
+                store.excludedFolders = result
+                refreshLibrary(null)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    // ================================================================ đang phát (giao diện bản đầu)
+
+    private fun setupNowPlaying() {
+        clipRound(cover, 18f)
+        clipCircle(avatar)
+
+        btnCollapse.setOnClickListener { closeNow() }
+        btnPlay.setOnClickListener { service?.toggle() }
+        btnNext.setOnClickListener { service?.next() }
+        btnPrev.setOnClickListener { service?.previous() }
+        btnShuffle.setOnClickListener { service?.toggleShuffle() }
+        btnRepeat.setOnClickListener { service?.cycleRepeat() }
+        btnAdd.setOnClickListener { toggleFavoriteCurrent() }
+
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) timeNow.text = formatTime(progress)
+            }
+
+            override fun onStartTrackingTouch(sb: SeekBar?) {
+                seeking = true
+            }
+
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                seeking = false
+                service?.seekTo(sb?.progress ?: 0)
+            }
+        })
+
+        volume.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                try {
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, (progress * max / 100f).roundToInt(), 0)
+                } catch (e: SecurityException) {
+                }
+            }
+
+            override fun onStartTrackingTouch(sb: SeekBar?) {
+                volumeTouching = true
+            }
+
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                volumeTouching = false
+            }
+        })
+    }
+
+    private fun toggleFavoriteCurrent() {
+        val song = service?.current ?: return
+        val now = store.toggleFavorite(song.id)
+        Toast.makeText(this, if (now) R.string.fav_added else R.string.fav_removed, Toast.LENGTH_SHORT).show()
+        renderLists()
+        render()
+    }
+
+    private fun openNow() {
+        if (nowOpen || service?.current == null) return
+        nowOpen = true
+        nowRoot.animate().cancel()
+        nowRoot.visibility = View.VISIBLE
+        nowRoot.translationY = root.height.toFloat()
+        nowRoot.animate().translationY(0f).setDuration(260).start()
+        render()
+        syncBackCallback()
+    }
+
+    private fun closeNow() {
+        if (!nowOpen) return
+        nowOpen = false
+        nowRoot.animate().cancel()
+        nowRoot.animate().translationY(root.height.toFloat()).setDuration(220).withEndAction {
+            if (!nowOpen) nowRoot.visibility = View.GONE
+        }.start()
+        syncBackCallback()
+    }
+
+    // ================================================================ vẽ trạng thái phát
+
+    private fun render() {
+        val s = service ?: return
+        val song = s.current
+
+        // mini player
+        miniPlayer.visibility = if (song != null) View.VISIBLE else View.GONE
+        miniTitle.text = song?.title ?: getString(R.string.empty_title)
+        miniArtist.text = song?.artist ?: getString(R.string.empty_artist)
+        miniPlay.setImageResource(if (s.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+
+        // đang phát (bản đầu)
+        tvTitle.text = song?.title ?: getString(R.string.empty_title)
+        tvArtist.text = song?.artist ?: getString(R.string.empty_artist)
+
+        val art = s.art
+        if (art !== shownArt) {
+            shownArt = art
+            if (art != null) {
+                cover.setImageBitmap(art)
+                avatar.setImageBitmap(art)
+                miniArt.setPadding(0, 0, 0, 0)
+                miniArt.scaleType = ImageView.ScaleType.CENTER_CROP
+                miniArt.setImageBitmap(art)
+            } else {
+                cover.setImageResource(R.drawable.cover_placeholder)
+                avatar.setImageResource(R.drawable.avatar_placeholder)
+                val pad = (11 * resources.displayMetrics.density).toInt()
+                miniArt.setPadding(pad, pad, pad, pad)
+                miniArt.scaleType = ImageView.ScaleType.CENTER_INSIDE
+                miniArt.setImageResource(R.drawable.ic_music_note)
+            }
+            glow.setAccent(Palette.accent(art))
+        }
+
+        val dur = s.duration()
+        seek.max = if (dur > 0) dur else 1
+        miniProgress.max = if (dur > 0) dur else 1
+        timeTotal.text = formatTime(dur)
+        val pos = s.position()
+        miniProgress.progress = pos
+        if (!seeking) {
+            seek.progress = pos
+            timeNow.text = formatTime(pos)
+        }
+
+        btnPlay.setImageResource(if (s.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+        btnPlay.alpha = if (s.isLoading) 0.6f else 1f
+        btnShuffle.alpha = if (s.shuffle) 1f else 0.45f
+        btnRepeat.setImageResource(
+            if (s.repeatMode == PlayerService.REPEAT_ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat
+        )
+        btnRepeat.alpha = if (s.repeatMode == PlayerService.REPEAT_OFF) 0.45f else 1f
+
+        val fav = song != null && store.isFavorite(song.id)
+        btnAdd.setImageResource(if (fav) R.drawable.ic_check else R.drawable.ic_add)
+
+        // tô sáng bài đang phát trong các danh sách
+        val id = song?.id ?: -1L
+        if (id != lastPlayingId) {
+            lastPlayingId = id
+            val tag = "song:$id"
+            adSongs.setPlaying(tag)
+            adSearch.setPlaying(tag)
+            adDetail.setPlaying(tag)
+        }
+    }
+
+    // ================================================================ nút Back (Android 16 dùng Back dự đoán)
+
+    private fun handleBack(): Boolean {
+        when {
+            nowOpen -> closeNow()
+            scanOpen -> closeScan()
+            detailOpen -> closeDetail()
+            searching -> closeSearch()
+            else -> return false
+        }
+        return true
+    }
+
+    private fun syncBackCallback() {
+        if (Build.VERSION.SDK_INT < 33) return
+        val need = nowOpen || scanOpen || detailOpen || searching
+        if (need && backCallback == null) {
+            val cb = OnBackInvokedCallback { handleBack() }
+            backCallback = cb
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
+        } else if (!need) {
+            unregisterBackCallback()
+        }
+    }
+
+    private fun unregisterBackCallback() {
+        if (Build.VERSION.SDK_INT < 33) return
+        val cb = backCallback
+        if (cb is OnBackInvokedCallback) {
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(cb)
+        }
+        backCallback = null
+    }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onBackPressed() {
+        if (!handleBack()) super.onBackPressed()
+    }
+}

@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lucid Player</string>
+    <string name="home_title">Âm nhạc</string>
+
+    <string name="empty_title">Chưa có bài hát</string>
+    <string name="empty_artist">Chọn một bài hát để phát</string>
+    <string name="channel_name">Phát nhạc</string>
+    <string name="chip_playing">Phát</string>
+    <string name="act_prev">Trước</string>
+    <string name="act_toggle">Phát / Tạm dừng</string>
+    <string name="act_next">Tiếp</string>
+
+    <string name="cd_cover">Ảnh bìa</string>
+    <string name="cd_add">Thêm vào Yêu thích</string>
+    <string name="cd_shuffle">Phát ngẫu nhiên</string>
+    <string name="cd_prev">Bài trước</string>
+    <string name="cd_play">Phát hoặc tạm dừng</string>
+    <string name="cd_next">Bài tiếp theo</string>
+    <string name="cd_repeat">Lặp lại</string>
+    <string name="cd_volume">Âm lượng</string>
+    <string name="cd_seek">Tua bài hát</string>
+    <string name="cd_search">Tìm kiếm</string>
+    <string name="cd_menu">Thêm tùy chọn</string>
+    <string name="cd_back">Quay lại</string>
+    <string name="cd_collapse">Thu nhỏ trình phát</string>
+    <string name="cd_queue">Hàng chờ</string>
+
+    <string name="tab_lists">Danh sách</string>
+    <string name="tab_songs">Bài hát</string>
+    <string name="tab_artists">Nghệ sĩ</string>
+    <string name="tab_albums">Album</string>
+
+    <string name="list_recent">Đã phát gần đây</string>
+    <string name="list_added">Mới thêm</string>
+    <string name="list_folders">Danh sách thư mục</string>
+    <string name="list_new">Danh sách phát mới</string>
+    <string name="list_fav">Yêu thích</string>
+
+    <string name="n_songs">%d bài hát</string>
+    <string name="n_folders">%d thư mục</string>
+    <string name="n_artists">%d nghệ sĩ</string>
+    <string name="n_albums">%d album</string>
+    <string name="artist_info">%1$d bài hát, %2$d album</string>
+
+    <string name="shuffle_all">Phát ngẫu nhiên</string>
+    <string name="play_all">Phát tất cả</string>
+    <string name="search_hint">Tìm nhạc trong máy</string>
+    <string name="cancel">Hủy</string>
+    <string name="queue_title">Hàng chờ</string>
+
+    <string name="menu_scan">Quét nhạc</string>
+    <string name="menu_effect">Hiệu ứng âm thanh</string>
+    <string name="menu_sleep">Hẹn giờ tắt nhạc</string>
+    <string name="no_effect">Máy không có bộ chỉnh âm thanh hệ thống</string>
+
+    <string name="scan_title">Quét nhạc</string>
+    <string name="scan_caption">Quét các file nhạc trên máy chỉ với một lần chạm</string>
+    <string name="scan_filter">Lọc bài hát dưới 60 giây</string>
+    <string name="scan_skip">Chọn thư mục bỏ qua</string>
+    <string name="scan_button">Quét</string>
+    <string name="scan_done">Quét xong</string>
+    <string name="skip_title">Thư mục bỏ qua</string>
+    <string name="save">Lưu</string>
+
+    <string name="sleep_title">Hẹn giờ tắt nhạc</string>
+    <string name="sleep_off">Tắt hẹn giờ</string>
+    <string name="sleep_minutes">%d phút</string>
+    <string name="sleep_set">Sẽ dừng nhạc sau %d phút</string>
+    <string name="sleep_cancelled">Đã tắt hẹn giờ</string>
+
+    <string name="fav_added">Đã thêm vào Yêu thích</string>
+    <string name="fav_removed">Đã bỏ khỏi Yêu thích</string>
+    <string name="add_fav">Thêm vào Yêu thích</string>
+    <string name="remove_fav">Bỏ khỏi Yêu thích</string>
+    <string name="add_to_playlist">Thêm vào danh sách phát…</string>
+    <string name="added_to_playlist">Đã thêm vào %s</string>
+    <string name="new_playlist_title">Tên danh sách phát</string>
+    <string name="create">Tạo</string>
+    <string name="delete">Xóa</string>
+    <string name="delete_playlist">Xóa danh sách phát này?</string>
+
+    <string name="empty_library">Chưa có bài hát nào.\nChạm để cấp quyền hoặc quét nhạc.</string>
+    <string name="search_empty">Nhập tên bài hát hoặc nghệ sĩ</string>
+    <string name="no_result">Không có kết quả</string>
+    <string name="need_permission">Hãy cấp quyền Nhạc và âm thanh: Cài đặt &gt; Ứng dụng &gt; Lucid Player &gt; Quyền</string>
+
+    <string name="unknown_title">Không rõ tên</string>
+    <string name="unknown_artist">Không rõ nghệ sĩ</string>
+    <string name="unknown_album">Không rõ album</string>
+</resources>
