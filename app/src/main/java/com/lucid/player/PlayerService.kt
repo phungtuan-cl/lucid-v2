@@ -711,7 +711,7 @@ class PlayerService : Service() {
         // Lưu ý: hệ thống chỉ "thăng hạng" thông báo nếu đủ điều kiện (xem ghi chú trong câu trả lời).
         if (Build.VERSION.SDK_INT >= 36 && playWhenReady) {
             b.addExtras(Bundle().apply {
-                putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true)
+                putBoolean("android.requestPromotedOngoing", true)
             })
         }
         return b.build()
