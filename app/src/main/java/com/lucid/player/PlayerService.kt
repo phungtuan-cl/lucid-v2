@@ -712,6 +712,7 @@ class PlayerService : Service() {
         if (Build.VERSION.SDK_INT >= 36 && playWhenReady) {
             b.addExtras(Bundle().apply {
                 putBoolean("android.requestPromotedOngoing", true)
+                putCharSequence("android.shortCriticalText", getString(R.string.chip_playing))
             })
         }
         return b.build()
