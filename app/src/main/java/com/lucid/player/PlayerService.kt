@@ -20,6 +20,7 @@ import android.media.MediaPlayer
 import android.media.session.MediaSession
 import android.os.Binder
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -709,8 +710,9 @@ class PlayerService : Service() {
         // kèm chip trạng thái. Máy dưới Android 16 không chạy nhánh này.
         // Lưu ý: hệ thống chỉ "thăng hạng" thông báo nếu đủ điều kiện (xem ghi chú trong câu trả lời).
         if (Build.VERSION.SDK_INT >= 36 && playWhenReady) {
-            b.setRequestPromotedOngoing(true)
-            b.setShortCriticalText(getString(R.string.chip_playing))
+            b.addExtras(Bundle().apply {
+                putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true)
+            })
         }
         return b.build()
     }
