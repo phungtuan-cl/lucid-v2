@@ -20,6 +20,7 @@ import android.media.MediaPlayer
 import android.media.session.MediaSession
 import android.os.Binder
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -34,7 +35,7 @@ import java.util.concurrent.Executors
  * Dịch vụ phát nhạc nền.
  * - MediaSessionCompat (AndroidX Media) là phiên media chuẩn, gắn vào thông báo MediaStyle
  *   để màn hình khóa, Samsung Now Bar, Xiaomi HyperIsland, OPPO Fluid Cloud... nhận diện được.
- * - Android 16 (API 36+): xin thêm Live Updates (xem buildNotification).
+ * - Android 16 (API 36+): MediaStyle được giữ nguyên; Live Update tiến trình dùng notification riêng.
  */
 class PlayerService : Service() {
 
@@ -50,6 +51,8 @@ class PlayerService : Service() {
 
         private const val CHANNEL_ID = "playback"
         private const val NOTIF_ID = 1
+        private const val LIVE_UPDATE_NOTIF_ID = 2
+        private const val LIVE_UPDATE_INTERVAL_MS = 1_000L
     }
 
     inner class LocalBinder : Binder() {
@@ -97,6 +100,17 @@ class PlayerService : Service() {
 
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
+    private val liveUpdateRunnable = object : Runnable {
+        override fun run() {
+            val song = current
+            if (Build.VERSION.SDK_INT >= 36 && playWhenReady && prepared && song != null) {
+                notifications.notify(LIVE_UPDATE_NOTIF_ID, buildLiveUpdate(song))
+                main.postDelayed(this, LIVE_UPDATE_INTERVAL_MS)
+            } else {
+                notifications.cancel(LIVE_UPDATE_NOTIF_ID)
+            }
+        }
+    }
 
     private val attrs: AudioAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -208,6 +222,8 @@ class PlayerService : Service() {
     override fun onDestroy() {
         savePosition()
         main.removeCallbacks(sleepRunnable)
+        main.removeCallbacks(liveUpdateRunnable)
+        notifications.cancel(LIVE_UPDATE_NOTIF_ID)
         try {
             unregisterReceiver(noisyReceiver)
         } catch (e: Exception) {
@@ -629,6 +645,7 @@ class PlayerService : Service() {
 
     private fun syncSystem() {
         updateState()
+        syncLiveUpdate(current)
         val song = current ?: return
         if (!notifyEnabled) return
         val n = buildNotification(song)
@@ -704,15 +721,43 @@ class PlayerService : Service() {
             )
         val a = art
         if (a != null) b.setLargeIcon(a)
-
-        // Android 16 (API 36+): xin hiển thị dạng Live Update (EXTRA_REQUEST_PROMOTED_ONGOING)
-        // kèm chip trạng thái. Máy dưới Android 16 không chạy nhánh này.
-        // Lưu ý: hệ thống chỉ "thăng hạng" thông báo nếu đủ điều kiện (xem ghi chú trong câu trả lời).
-        if (Build.VERSION.SDK_INT >= 36 && playWhenReady) {
-            b.setRequestPromotedOngoing(true)
-            b.setShortCriticalText(getString(R.string.chip_playing))
-        }
         return b.build()
+    }
+
+    private fun syncLiveUpdate(song: Song?) {
+        main.removeCallbacks(liveUpdateRunnable)
+        if (Build.VERSION.SDK_INT >= 36 && playWhenReady && prepared && song != null) {
+            notifications.notify(LIVE_UPDATE_NOTIF_ID, buildLiveUpdate(song))
+            main.postDelayed(liveUpdateRunnable, LIVE_UPDATE_INTERVAL_MS)
+        } else {
+            notifications.cancel(LIVE_UPDATE_NOTIF_ID)
+        }
+    }
+
+    private fun buildLiveUpdate(song: Song): Notification {
+        val durationMs = duration().coerceAtLeast(1)
+        val progress = ((position().toLong() * 1_000L) / durationMs)
+            .toInt()
+            .coerceIn(0, 1_000)
+        val style = Notification.ProgressStyle()
+            .setProgress(progress)
+            .setProgressTrackerIcon(Icon.createWithResource(this, R.drawable.ic_music_note))
+
+        return Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(song.title)
+            .setContentText(song.artist)
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .setContentIntent(openAppIntent())
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setOngoing(true)
+            .setStyle(style)
+            .addExtras(Bundle().apply {
+                putBoolean("android.requestPromotedOngoing", true)
+                putCharSequence("android.shortCriticalText", getString(R.string.chip_playing))
+            })
+            .build()
     }
 
     private fun notifyChange() {
