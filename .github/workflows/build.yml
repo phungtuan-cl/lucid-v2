@@ -16,7 +16,8 @@ jobs:
           packages: ''
       - name: Install Android SDK packages
         run: |
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;30.0.16248370"
+          sdkmanager "platform-tools" "platforms;android-26" "platforms;android-36" "build-tools;36.0.0" "ndk;30.0.16248370"
+          test -f "$ANDROID_HOME/platforms/android-26/android.jar"
           test -f "$ANDROID_HOME/platforms/android-36/android.jar"
       - uses: dtolnay/rust-toolchain@stable
         with:
