@@ -1,5 +1,7 @@
 # Lucid Player
 
+[English](README.md) | [Tiếng Việt](README.vi.md)
+
 Lucid Player is an offline music player for Android. It scans audio stored on
 your device and provides a focused library, playlists, and playback controls
 without requiring an online music service.
