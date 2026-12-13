@@ -144,49 +144,117 @@ thêm client ID hoặc client secret vào ứng dụng.
 
 ## Discord Rich Presence companion
 
-Discord RPC cần ứng dụng Discord trên máy tính, vì vậy Lucid Player gửi
-metadata bài hát qua mạng nội bộ tới một companion nhỏ chạy trên PC.
-Companion sử dụng phiên Discord trên PC; không yêu cầu mật khẩu Discord hay
-OAuth token. Ứng dụng không gửi âm thanh hoặc tệp ảnh bìa. Có thể chọn hiển
-thị ảnh và huy hiệu tĩnh được tải lên phần Rich Presence assets của Discord
-Developer Application.
+Discord Rich Presence cần ứng dụng Discord desktop đang chạy trên PC. Lucid
+Player gửi metadata phát nhạc qua mạng nội bộ tới companion nhỏ trên PC.
+Companion kết nối với phiên Discord trên máy tính; không yêu cầu mật khẩu
+Discord hay OAuth token và không nhận âm thanh hoặc tệp ảnh bìa.
 
-1. Tạo Discord Developer Application và sao chép Application ID. Nếu muốn,
-   tải ảnh tĩnh lên và ghi lại asset key.
-2. Trên PC, cài Python 3.9 trở lên rồi chạy:
+### Cài companion trên PC
+
+1. Vào [Discord Developer Portal](https://discord.com/developers/applications),
+   tạo application và sao chép **Application ID**. Đây không phải mật khẩu.
+   Nếu muốn hiển thị ảnh tĩnh, tải ảnh lên Rich Presence assets và ghi lại
+   asset key.
+2. Cài Discord desktop, đăng nhập và để ứng dụng chạy trên PC.
+3. Cài **Python 3.12 trở lên** từ
+   [trang tải Python chính thức](https://www.python.org/downloads/). Chọn
+   bản stable có installer phù hợp với hệ điều hành. Trang Python 3.11.18
+   trong hình là bản cập nhật bảo mật chỉ phát hành mã nguồn, không có
+   installer; hãy dùng trang Downloads chính. Hướng dẫn này khuyến nghị
+   Python 3.12, phiên bản đã được kiểm thử với companion. Nếu cài Python 3
+   phiên bản mới hơn, hãy thay số phiên bản trong các lệnh bên dưới cho phù
+   hợp.
+4. Tải hoặc clone repository trên PC, mở terminal tại thư mục gốc rồi tạo
+   môi trường Python riêng.
+
+   **Windows PowerShell:**
+
+   ```powershell
+   py -3.12 --version
+   py -3.12 -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   python -m pip install --upgrade pip
+   python -m pip install -r scripts\requirements-discord-rpc.txt
+   ```
+
+   Nếu lệnh `py -3.12` không nhận diện được, cài Python từ python.org và bật
+   Python Launcher trong trình cài đặt. Nếu PowerShell chặn kích hoạt môi
+   trường, chạy các lệnh sau trong Command Prompt:
+
+   ```bat
+   py -3.12 -m venv .venv
+   .venv\Scripts\activate.bat
+   python -m pip install --upgrade pip
+   python -m pip install -r scripts\requirements-discord-rpc.txt
+   ```
+
+   **macOS hoặc Linux:**
 
    ```shell
+   python3 --version
+   python3 -m venv .venv
+   source .venv/bin/activate
+   python -m pip install --upgrade pip
    python -m pip install -r scripts/requirements-discord-rpc.txt
    ```
 
-3. Đặt biến `DISCORD_CLIENT_ID` thành Application ID. Có thể đặt thêm
-   `DISCORD_LARGE_IMAGE_KEY` và `DISCORD_SMALL_IMAGE_KEY` thành asset key đã
-   tải lên. Ví dụ trong PowerShell:
+   Xác nhận `python3 --version` là Python 3.12 trở lên. Nếu phiên bản thấp
+   hơn, dùng executable có số phiên bản bạn đã cài (ví dụ `python3.12`).
+   Trên Linux, nếu không tạo được môi trường vì thiếu `venv`, hãy cài gói
+   `python3-venv` của bản phân phối.
+5. Đặt Application ID rồi chạy companion từ thư mục gốc repository. Các
+   biến asset key là tùy chọn và phải khớp chính xác với key ảnh đã tải lên
+   cùng Discord application.
+
+   **Windows PowerShell:**
 
    ```powershell
    $env:DISCORD_CLIENT_ID = "your-application-id"
    $env:DISCORD_LARGE_IMAGE_KEY = "lucid-player"
    $env:DISCORD_SMALL_IMAGE_KEY = "artist"
+   python scripts\discord_rpc_companion.py
    ```
 
-   Mở Discord trên máy tính, sau đó chạy:
+   **macOS hoặc Linux:**
 
    ```shell
+   export DISCORD_CLIENT_ID="your-application-id"
+   export DISCORD_LARGE_IMAGE_KEY="lucid-player"
+   export DISCORD_SMALL_IMAGE_KEY="artist"
    python scripts/discord_rpc_companion.py
    ```
 
-   Companion in ra địa chỉ IPv4 riêng và pairing token ngẫu nhiên. Giữ token
-   bí mật.
-4. Trên Android, mở menu, chọn **Discord RPC**, nhập địa chỉ PC và pairing
-   token, bật Rich Presence rồi chọn **Kiểm tra kết nối**.
+   Có thể bỏ hai biến ảnh nếu không dùng asset tĩnh. Giữ terminal mở khi sử
+   dụng companion. Chương trình in địa chỉ IPv4 riêng và pairing token; token
+   cũng được lưu tại `~/.lucid-discord-rpc/pairing.token` (trên Windows nằm
+   trong thư mục home của tài khoản).
+6. Trên Android, mở menu và chọn **Discord RPC**. Nhập chỉ địa chỉ IPv4 riêng
+   của PC (không nhập `http://` hoặc `:46321`), dán pairing token, bật Rich
+   Presence, nhấn **Kiểm tra kết nối**, rồi lưu cài đặt. Điện thoại và PC
+   phải dùng cùng mạng Wi-Fi/LAN đáng tin cậy.
 
-Hai thiết bị phải ở cùng mạng nội bộ đáng tin cậy. Companion xác thực từng
-yêu cầu bằng pairing token và chỉ nhận metadata trạng thái; không nhận lệnh
-điều khiển từ xa. Kết nối LAN sử dụng HTTP, vì vậy chỉ dùng mạng đáng tin cậy
-và không mở/chuyển tiếp cổng 46321 ra Internet. Android chỉ kết nối tới địa
-chỉ IPv4 riêng. Discord giới hạn tần suất cập nhật RPC nên companion gộp các
-thay đổi liên tiếp. Người dùng tự cấu hình Discord Application ID và asset
-key tĩnh nếu muốn dùng.
+### Khi Android không kết nối được
+
+- Kiểm tra terminal companion vẫn báo đang lắng nghe, Discord desktop đang
+  mở/đăng nhập và điện thoại với PC đang cùng mạng.
+- Nhập đúng IPv4 riêng do companion in ra. Không nhập `localhost`, IP của
+  điện thoại, IP công cộng hoặc số cổng; ứng dụng tự dùng cổng `46321`.
+- Trên Windows, cho phép ứng dụng Python nhận kết nối trong mục **Private
+  networks** của Windows Defender Firewall. Trên macOS/Linux, cho phép
+  companion nhận kết nối từ mạng nội bộ đáng tin cậy. Không mở cổng trên
+  mạng công cộng.
+- Tạm tắt VPN và tránh Wi-Fi khách hoặc tùy chọn **AP/client isolation** của
+  router, vì các thiết lập này chặn thiết bị trong cùng Wi-Fi liên lạc với
+  nhau.
+- Kiểm tra pairing token đã được sao chép đầy đủ. Nếu token bị lộ, dừng
+  companion, xóa `~/.lucid-discord-rpc/pairing.token` rồi chạy lại để tạo
+  token mới.
+
+Companion xác thực yêu cầu bằng pairing token và chỉ nhận metadata phát
+nhạc; không nhận lệnh điều khiển từ xa. Kết nối LAN sử dụng HTTP, vì vậy chỉ
+dùng mạng đáng tin cậy và tuyệt đối không chuyển tiếp cổng `46321` ra
+Internet. Android chỉ kết nối tới địa chỉ IPv4 riêng. Discord giới hạn tần
+suất cập nhật presence nên companion gộp các thay đổi liên tiếp.
 
 ## Quyền truy cập
 

@@ -147,49 +147,118 @@ not need to add a client ID or secret to the app.
 
 ## Discord Rich Presence companion
 
-Discord RPC runs on a desktop Discord client, so Lucid Player sends track
-metadata to a small PC companion over the local network. The companion uses
-the PC's Discord client session; it does not ask for a Discord password or
-OAuth token. It sends no audio or album-cover files. Artwork and artist badges
-are optional static image keys uploaded to the Discord application's Rich
-Presence assets.
+Discord Rich Presence requires the Discord desktop app to be running on a PC.
+Lucid Player sends playback metadata to a small companion on that PC over your
+local network. The companion talks to the PC's Discord client; it never asks
+for your Discord password or OAuth token and does not receive audio or cover
+image files.
 
-1. Create a Discord Developer Application and copy its Application ID. Upload
-   optional static assets and note their keys.
-2. On the PC, install Python 3.9 or later and run:
+### Set up the PC companion
+
+1. In the [Discord Developer Portal](https://discord.com/developers/applications),
+   create an application and copy its **Application ID**. The ID is not a
+   password. Optional: upload static Rich Presence assets and note their keys.
+2. Install Discord desktop, sign in, and leave it running on the PC.
+3. Install **Python 3.12 or later** from the
+   [official Python downloads page](https://www.python.org/downloads/). Choose
+   a stable release that provides an installer for your operating system.
+   The Python 3.11.18 page in the attached example is a source-only security
+   release and does not provide installers; use the main Downloads page
+   instead. This guide recommends Python 3.12, which is tested with the companion.
+   If you install a newer Python 3 release, use its version number in the
+   commands below.
+4. Download or clone this repository on the PC, open a terminal in its root,
+   and create an isolated environment.
+
+   **Windows PowerShell:**
+
+   ```powershell
+   py -3.12 --version
+   py -3.12 -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   python -m pip install --upgrade pip
+   python -m pip install -r scripts\requirements-discord-rpc.txt
+   ```
+
+   If `py -3.12` is not recognized, install Python from python.org and enable
+   the Python launcher during setup. If PowerShell blocks environment
+   activation, run the commands below from Command Prompt instead:
+
+   ```bat
+   py -3.12 -m venv .venv
+   .venv\Scripts\activate.bat
+   python -m pip install --upgrade pip
+   python -m pip install -r scripts\requirements-discord-rpc.txt
+   ```
+
+   **macOS or Linux:**
 
    ```shell
+   python3 --version
+   python3 -m venv .venv
+   source .venv/bin/activate
+   python -m pip install --upgrade pip
    python -m pip install -r scripts/requirements-discord-rpc.txt
    ```
 
-3. Set `DISCORD_CLIENT_ID` to the Application ID. Optionally set
-   `DISCORD_LARGE_IMAGE_KEY` and `DISCORD_SMALL_IMAGE_KEY` to uploaded asset
-   keys. For example, in PowerShell:
+   Confirm `python3 --version` reports Python 3.12 or later. If it reports an
+   older version, use the versioned executable you installed (for example
+   `python3.12`). On Linux, install the distribution's `python3-venv` package
+   if creating the environment reports that `venv` is unavailable.
+5. Set the Application ID and start the companion from the repository root.
+   Optional image keys must exactly match the keys of assets uploaded to the
+   same Discord application.
+
+   **Windows PowerShell:**
 
    ```powershell
    $env:DISCORD_CLIENT_ID = "your-application-id"
    $env:DISCORD_LARGE_IMAGE_KEY = "lucid-player"
    $env:DISCORD_SMALL_IMAGE_KEY = "artist"
+   python scripts\discord_rpc_companion.py
    ```
 
-   Start Discord desktop, then run:
+   **macOS or Linux:**
 
    ```shell
+   export DISCORD_CLIENT_ID="your-application-id"
+   export DISCORD_LARGE_IMAGE_KEY="lucid-player"
+   export DISCORD_SMALL_IMAGE_KEY="artist"
    python scripts/discord_rpc_companion.py
    ```
 
-   The companion prints its private IPv4 address and a random pairing token.
-   Keep the token private.
-4. On Android, open the menu, choose **Discord RPC**, enter the PC address and
-   pairing token, enable Rich Presence, and use **Test connection**.
+   Image-key variables are optional; omit them if you do not use static
+   assets. Keep the terminal open. The companion prints its private IPv4
+   address and pairing token. The token is also stored in
+   `~/.lucid-discord-rpc/pairing.token` (on Windows, under your user home
+   directory).
+6. On Android, open the app menu and select **Discord RPC**. Enter the PC's
+   private IPv4 address only (no `http://` or `:46321`), paste the pairing
+   token, enable Rich Presence, tap **Test connection**, then save the
+   settings. Both devices must be on the same trusted Wi-Fi/LAN.
 
-Both devices must be on the same trusted LAN. The companion authenticates each
-request with the pairing token and only accepts activity metadata; it does not
-accept remote commands. The LAN connection uses HTTP, so use a trusted network
-and do not expose or port-forward port 46321 to the Internet. Android only
-connects to private IPv4 addresses. Discord throttles activity updates, so the
-companion coalesces rapid changes. The Discord Application ID and static asset
-keys must be configured by the user.
+### If Android cannot connect
+
+- Make sure the companion terminal still says it is listening, Discord
+  desktop is open and signed in, and the PC and phone are on the same network.
+- Use the exact private IPv4 address printed by the companion. Do not enter
+  `localhost`, the phone's address, a public IP, or the port in the address
+  field; the app uses port `46321`.
+- On Windows, allow the Python application to accept connections on **Private
+  networks** in Windows Defender Firewall. On macOS/Linux, allow the companion
+  to accept connections from your trusted local network. Do not expose the port
+  to public networks.
+- Turn off VPNs temporarily and avoid guest Wi-Fi or router **AP/client
+  isolation**, which prevents devices on the same Wi-Fi from communicating.
+- Check that the pairing token was copied completely. If it was exposed,
+  stop the companion, remove `~/.lucid-discord-rpc/pairing.token`, and restart
+  it to generate a new token.
+
+The companion authenticates requests with the pairing token and only accepts
+playback metadata; it does not accept remote commands. The LAN connection uses
+HTTP, so use a trusted network and never port-forward port `46321` to the
+Internet. Android only connects to private IPv4 addresses. Discord throttles
+presence updates, so the companion coalesces rapid changes.
 
 ## Permissions
 
