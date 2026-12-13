@@ -113,10 +113,14 @@ not need to add a client ID or secret to the app.
    ensure the device has Internet access.
 6. In Lucid Player, open **Lists → YouTube Music → Sync YouTube Music
    playlists** (or choose the same item from the app menu). Review the
-   connection explanation, tap **Continue**, choose a Google account, and
-   accept the read-only playlist permission. On a successful sync, the app
-   confirms the account and playlist count; synced playlists then appear under
-   the YouTube Music section.
+   connection explanation and tap **Continue**.
+7. Choose a Google account. A successful account sign-in is followed by a
+   separate Google authorization prompt for YouTube playlist access. Accept
+   the read-only permission. Lucid then obtains an access token and requests
+   the playlist and track data from YouTube Data API v3. On success, the app
+   confirms the account and playlist count; synced playlists appear under the
+   YouTube Music section. Account sign-in alone does not grant YouTube API
+   access.
 
 ### Troubleshooting sign-in and connection
 
@@ -126,6 +130,11 @@ not need to add a client ID or secret to the app.
   Google Cloud configuration changes to propagate and retry.
 - **Permission denied or canceled**: retry the connection and accept the
   YouTube read-only permission. The feature cannot sync playlists without it.
+- **Account sign-in succeeds but playlist loading fails**: complete the
+  separate YouTube read-only authorization prompt after choosing the account.
+  The app now displays the YouTube API HTTP status and reason. Use that detail
+  to distinguish a missing API enablement, denied scope, exhausted quota, or
+  network failure; **Retry** requests authorization again.
 - **HTTP 403 / access not configured**: enable YouTube Data API v3 in the same
   Google Cloud project as the Android OAuth client. Confirm the account is
   listed as a test user if the consent screen is still in testing.
