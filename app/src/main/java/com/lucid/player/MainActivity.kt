@@ -186,6 +186,12 @@ class MainActivity : Activity() {
     private lateinit var btnRepeat: ImageButton
     private lateinit var btnAdd: ImageButton
     private lateinit var volume: SeekBar
+    private lateinit var btnSpeedDown: TextView
+    private lateinit var tvSpeedValue: TextView
+    private lateinit var btnSpeedUp: TextView
+    private lateinit var btnPitchDown: TextView
+    private lateinit var tvPitchValue: TextView
+    private lateinit var btnPitchUp: TextView
     private lateinit var btnLyricsOnline: TextView
     private lateinit var btnLyricsImport: TextView
     private lateinit var lyricsStatusText: TextView
@@ -440,6 +446,12 @@ class MainActivity : Activity() {
         btnRepeat = v(R.id.btnRepeat)
         btnAdd = v(R.id.btnAdd)
         volume = v(R.id.volume)
+        btnSpeedDown = v(R.id.btnSpeedDown)
+        tvSpeedValue = v(R.id.tvSpeedValue)
+        btnSpeedUp = v(R.id.btnSpeedUp)
+        btnPitchDown = v(R.id.btnPitchDown)
+        tvPitchValue = v(R.id.tvPitchValue)
+        btnPitchUp = v(R.id.btnPitchUp)
         btnLyricsOnline = v(R.id.btnLyricsOnline)
         btnLyricsImport = v(R.id.btnLyricsImport)
         lyricsStatusText = v(R.id.lyricsStatus)
@@ -1351,6 +1363,10 @@ class MainActivity : Activity() {
         btnShuffle.setOnClickListener { service?.toggleShuffle() }
         btnRepeat.setOnClickListener { service?.cycleRepeat() }
         btnAdd.setOnClickListener { toggleFavoriteCurrent() }
+        btnSpeedDown.setOnClickListener { adjustSpeed(-1) }
+        btnSpeedUp.setOnClickListener { adjustSpeed(1) }
+        btnPitchDown.setOnClickListener { adjustPitch(-1) }
+        btnPitchUp.setOnClickListener { adjustPitch(1) }
         btnLyricsOnline.setOnClickListener { service?.findLyricsOnline() }
         btnLyricsImport.setOnClickListener { openLyricsFilePicker() }
 
@@ -1395,6 +1411,18 @@ class MainActivity : Activity() {
         Toast.makeText(this, if (now) R.string.fav_added else R.string.fav_removed, Toast.LENGTH_SHORT).show()
         renderLists()
         render()
+    }
+
+    private fun adjustSpeed(delta: Int) {
+        if (service?.adjustSpeed(delta) == false) {
+            Toast.makeText(this, R.string.playback_tuning_error, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun adjustPitch(delta: Int) {
+        if (service?.adjustPitch(delta) == false) {
+            Toast.makeText(this, R.string.playback_tuning_error, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun openLyricsFilePicker() {
@@ -1483,6 +1511,12 @@ class MainActivity : Activity() {
 
         btnPlay.setImageResource(if (s.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
         btnPlay.alpha = if (s.isLoading) 0.6f else 1f
+        tvSpeedValue.text = getString(R.string.playback_speed_value, 1f + s.speedLevel * 0.1f)
+        tvPitchValue.text = getString(R.string.playback_pitch_value, s.pitchLevel)
+        btnSpeedDown.alpha = if (s.speedLevel <= -5) 0.45f else 1f
+        btnSpeedUp.alpha = if (s.speedLevel >= 5) 0.45f else 1f
+        btnPitchDown.alpha = if (s.pitchLevel <= -5) 0.45f else 1f
+        btnPitchUp.alpha = if (s.pitchLevel >= 5) 0.45f else 1f
         btnShuffle.alpha = if (s.shuffle) 1f else 0.45f
         btnRepeat.setImageResource(
             if (s.repeatMode == PlayerService.REPEAT_ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat
