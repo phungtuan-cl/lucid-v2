@@ -49,6 +49,11 @@ class PlayerService : Service() {
         const val ACTION_NEXT = "com.lucid.player.NEXT"
         const val ACTION_PREV = "com.lucid.player.PREV"
         const val ACTION_STOP = "com.lucid.player.STOP"
+        const val ACTION_PLAY_QUEUE = "com.lucid.player.PLAY_QUEUE"
+        const val ACTION_SEEK = "com.lucid.player.SEEK"
+        const val EXTRA_QUEUE_JSON = "queue_json"
+        const val EXTRA_QUEUE_INDEX = "queue_index"
+        const val EXTRA_SEEK_POSITION = "seek_position"
 
         const val REPEAT_OFF = 0
         const val REPEAT_ALL = 1
@@ -121,6 +126,12 @@ class PlayerService : Service() {
             } else {
                 notifications.cancel(LIVE_UPDATE_NOTIF_ID)
             }
+        }
+    }
+    private val snapshotRunnable = object : Runnable {
+        override fun run() {
+            savePlaybackSnapshot()
+            if (playWhenReady) main.postDelayed(this, 1_000L)
         }
     }
 
@@ -228,6 +239,11 @@ class PlayerService : Service() {
             ACTION_NEXT -> next()
             ACTION_PREV -> previous()
             ACTION_STOP -> stopAll()
+            ACTION_PLAY_QUEUE -> {
+                val songs = parseQueue(intent.getStringExtra(EXTRA_QUEUE_JSON).orEmpty())
+                playFrom(songs, intent.getIntExtra(EXTRA_QUEUE_INDEX, 0))
+            }
+            ACTION_SEEK -> seekTo(intent.getIntExtra(EXTRA_SEEK_POSITION, 0))
         }
         return START_NOT_STICKY
     }
@@ -241,6 +257,7 @@ class PlayerService : Service() {
         savePosition()
         main.removeCallbacks(sleepRunnable)
         main.removeCallbacks(liveUpdateRunnable)
+        main.removeCallbacks(snapshotRunnable)
         notifications.cancel(LIVE_UPDATE_NOTIF_ID)
         try {
             unregisterReceiver(noisyReceiver)
@@ -757,7 +774,7 @@ class PlayerService : Service() {
     private fun openAppIntent(): PendingIntent =
         PendingIntent.getActivity(
             this, 0,
-            Intent(this, MainActivity::class.java)
+            Intent(this, android.app.NativeActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
@@ -851,6 +868,43 @@ class PlayerService : Service() {
     }
 
     private fun notifyChange() {
+        savePlaybackSnapshot()
+        main.removeCallbacks(snapshotRunnable)
+        if (playWhenReady) main.postDelayed(snapshotRunnable, 1_000L)
         onChange?.invoke()
+    }
+
+    private fun savePlaybackSnapshot() {
+        val song = current
+        val snapshot = org.json.JSONObject()
+            .put("song_id", song?.id ?: 0L)
+            .put("title", song?.title.orEmpty())
+            .put("artist", song?.artist.orEmpty())
+            .put("duration_ms", duration())
+            .put("position_ms", position())
+            .put("playing", playWhenReady)
+        prefs.edit().putString("snapshot", snapshot.toString()).apply()
+    }
+
+    private fun parseQueue(json: String): List<Song> {
+        val songs = ArrayList<Song>()
+        val array = org.json.JSONArray(json)
+        for (index in 0 until array.length()) {
+            val item = array.getJSONObject(index)
+            songs.add(
+                Song(
+                    id = item.getLong("id"),
+                    title = item.optString("title", "Không rõ tên"),
+                    artist = item.optString("artist", "Không rõ nghệ sĩ"),
+                    album = item.optString("album", "Không rõ album"),
+                    albumId = item.optLong("album_id"),
+                    folder = item.optString("folder"),
+                    dateAdded = item.optLong("date_added"),
+                    durationMs = item.optLong("duration_ms"),
+                    mediaUri = item.optString("media_uri").takeUnless { it == "null" || it.isBlank() }
+                )
+            )
+        }
+        return songs
     }
 }
