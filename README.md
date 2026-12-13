@@ -2,26 +2,20 @@
 
 [English](README.md) | [Tiếng Việt](README.vi.md)
 
-Lucid Player is an Android music player focused on audio stored on your
-device. Scan and organize a local music library, create playlists, and control
-playback without connecting a music account.
+Lucid Player is an Android music player for audio stored on your device. Its
+interface and library filtering are written in Rust with Slint; a small Kotlin
+Android layer provides MediaStore access and background playback through
+MediaPlayer and MediaSession.
 
 ## Features
 
-- Browse songs, artists, albums, folders, and playlists.
-- Search local music; view recently played and newly added songs.
-- Create playlists and manage favorites.
-- Shuffle playback and repeat a track or queue.
-- Control playback in the app, notification, and Android media controls.
-- Display embedded album artwork when available.
-- Import lyrics from `.lrc` or `.txt` files, or search for lyrics online using
-  LRCLIB.
-- Use a sleep timer and the system audio-effects panel when supported.
-- Scan local audio and exclude folders or tracks shorter than 60 seconds.
-- Customize the accent color, background, and in-app logo with JPG, PNG, or
-  SVG images. A custom logo may also be pinned as a home-screen shortcut when
-  supported by the launcher.
-- On Android 16 and later, show a playback-progress Live Update.
+- Scan and search audio indexed by Android MediaStore; the scanner does not
+  depend on a fixed filename-extension allowlist.
+- Detect MP4/M4V containers that contain an audio track and list them as audio.
+- Play, pause, skip, and seek in the Slint interface, notification, and Android
+  media controls.
+- Continue playback in the background using Android MediaPlayer and
+  MediaSession.
 
 Lucid Player publishes playback metadata through Android's media session.
 Compatible system interfaces and device software may show media controls on
@@ -37,29 +31,31 @@ depend on Android and the device manufacturer.
 
 ## Build
 
-Open the repository root in Android Studio and build the `app` configuration,
-or run this from the repository root with Gradle 8.11.1 and the Android SDK
-configured:
+The Android build requires Rust, the `aarch64-linux-android` Rust target,
+Android NDK r30 or newer, and `cargo-ndk`. Build the native library and APK:
 
 ```shell
+rustup target add aarch64-linux-android
+cargo install cargo-ndk --locked
+cargo ndk -t arm64-v8a --platform 26 -o app/src/main/jniLibs build --release --lib
 gradle assembleDebug --no-daemon
 ```
 
-The debug APK is written to
-`app/build/outputs/apk/debug/app-debug.apk`. This repository does not include
-a Gradle wrapper. GitHub Actions installs Gradle 8.11.1, builds the APK on
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+GitHub Actions installs the Android and Rust toolchains, builds the APK on
 pushes and manual dispatches, and publishes the `LucidPlayer-apk` artifact.
 
-## Lyrics
+## Audio compatibility
 
-Open the lyrics view while a local song is playing to search LRCLIB or import
-a local `.lrc`/`.txt` file. Timed LRC lyrics can follow playback position.
-Online lyrics require an Internet connection; imported lyrics remain available
-locally.
+MediaStore determines which local audio entries are discoverable, including
+audio containers beyond a hard-coded extension list. MP4/M4V files are added
+only when Android's media extractor finds an audio track. Playback still
+depends on the codecs available on the device; a container or extension alone
+cannot guarantee that a file is decodable. Video access is requested only to
+inspect those containers.
 
 ## Permissions
 
-Lucid Player requests access to audio stored on your device to scan and play
-your local library. It also uses Internet access for optional online lyrics,
-and notification and foreground-service permissions for playback controls
-and background playback.
+Lucid Player requests audio access to scan and play your local library. It
+also requests video access to discover MP4/M4V files with audio tracks, and
+notification and foreground-service permissions for background playback.

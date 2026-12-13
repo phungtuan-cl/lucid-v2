@@ -1,0 +1,212 @@
+export struct Song {
+    id: string,
+    title: string,
+    artist: string,
+    album: string,
+    duration: string,
+}
+
+component ActionButton inherits Rectangle {
+    in property <string> label;
+    callback clicked();
+    height: 44px;
+    border-radius: 12px;
+    background: #292a35;
+
+    Text {
+        text: root.label;
+        color: #f5f4fa;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        clicked => root.clicked();
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Lucid Player";
+    width: 420px;
+    height: 820px;
+    background: #101117;
+
+    in-out property <[Song]> songs;
+    in-out property <string> query;
+    in-out property <string> status: "Đang tải thư viện...";
+    in-out property <string> current-title: "Chưa phát nhạc";
+    in-out property <string> current-artist: "Chọn một bài hát để phát";
+    in-out property <string> elapsed: "0:00";
+    in-out property <string> duration: "0:00";
+    in-out property <float> progress: 0;
+    in-out property <bool> playing: false;
+
+    callback request-access();
+    callback refresh-library();
+    callback search-requested(string);
+    callback play-song(int);
+    callback playback-action(string);
+    callback seek-requested(float);
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 10px;
+
+        Text {
+            text: "Lucid Player";
+            color: #f5f4fa;
+            font-size: 28px;
+            font-weight: 700;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                height: 44px;
+                border-radius: 10px;
+                background: #1b1c25;
+                TextInput {
+                    x: 10px;
+                    y: 7px;
+                    width: parent.width - 20px;
+                    height: parent.height - 14px;
+                    text <=> root.query;
+                    color: #f5f4fa;
+                    accepted => root.search-requested(root.query);
+                }
+                if root.query == "" : Text {
+                    x: 12px;
+                    y: 0px;
+                    height: parent.height;
+                    text: "Tìm bài hát hoặc nghệ sĩ";
+                    color: #92919f;
+                    vertical-alignment: center;
+                }
+            }
+            ActionButton {
+                width: 62px;
+                label: "Tìm";
+                clicked => root.search-requested(root.query);
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            ActionButton {
+                label: "Quét nhạc";
+                clicked => root.refresh-library();
+            }
+            ActionButton {
+                label: "Cấp quyền";
+                clicked => root.request-access();
+            }
+        }
+
+        Text {
+            text: root.status;
+            color: #b6b5c2;
+            font-size: 13px;
+        }
+
+        Flickable {
+            vertical-stretch: 1;
+            content-width: parent.width;
+            content-height: root.songs.length * 70px;
+            VerticalLayout {
+                spacing: 6px;
+            for song[index] in root.songs: TouchArea {
+                height: 64px;
+                clicked => root.play-song(index);
+                Rectangle {
+                    border-radius: 10px;
+                    background: #1b1c25;
+                    HorizontalLayout {
+                        padding: 10px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            Text {
+                                text: song.title;
+                                color: #f5f4fa;
+                                font-size: 15px;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: song.artist + " · " + song.album;
+                                color: #aaa9b6;
+                                font-size: 12px;
+                                overflow: elide;
+                            }
+                        }
+                        Text {
+                            text: song.duration;
+                            color: #aaa9b6;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: #333440;
+        }
+
+        VerticalLayout {
+            spacing: 3px;
+            Text {
+                text: root.current-title;
+                color: #f5f4fa;
+                font-size: 16px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: root.current-artist;
+                color: #aaa9b6;
+                font-size: 13px;
+                overflow: elide;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: root.elapsed; color: #aaa9b6; }
+            Rectangle {
+                height: 8px;
+                border-radius: 4px;
+                background: #393a46;
+                Rectangle {
+                    width: parent.width * root.progress;
+                    height: parent.height;
+                    border-radius: 4px;
+                    background: #a88bff;
+                }
+                TouchArea {
+                    clicked => root.seek-requested(self.mouse-x / parent.width);
+                }
+            }
+            Text { text: root.duration; color: #aaa9b6; }
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: 12px;
+            ActionButton {
+                label: "Trước";
+                clicked => root.playback-action("previous");
+            }
+            ActionButton {
+                label: root.playing ? "Tạm dừng" : "Phát";
+                clicked => root.playback-action("toggle");
+            }
+            ActionButton {
+                label: "Tiếp";
+                clicked => root.playback-action("next");
+            }
+        }
+    }
+}

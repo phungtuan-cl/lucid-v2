@@ -3,6 +3,7 @@
 
     <!-- Đọc nhạc trong máy -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
@@ -26,10 +27,14 @@
         android:theme="@style/Theme.Lucid">
 
         <activity
-            android:name="com.lucid.player.MainActivity"
+            android:name="android.app.NativeActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboard|navigation"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="lucid_player" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
