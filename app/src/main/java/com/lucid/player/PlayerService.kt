@@ -106,7 +106,6 @@ class PlayerService : Service() {
     private lateinit var notifications: NotificationManager
     private lateinit var prefs: SharedPreferences
     private lateinit var store: LibraryStore
-    private lateinit var discordSettingsStore: DiscordSettingsStore
     private lateinit var lyricsRepository: LyricsRepository
     private var focusRequest: AudioFocusRequest? = null
 
@@ -173,7 +172,6 @@ class PlayerService : Service() {
         notifications = getSystemService(NotificationManager::class.java)
         prefs = getSharedPreferences("player", MODE_PRIVATE)
         store = LibraryStore(this)
-        discordSettingsStore = DiscordSettingsStore(this)
         lyricsRepository = LyricsRepository(contentResolver, filesDir)
         shuffle = prefs.getBoolean("shuffle", false)
         repeatMode = prefs.getInt("repeat", REPEAT_OFF)
@@ -516,10 +514,6 @@ class PlayerService : Service() {
         stopSelf()
     }
 
-    fun refreshDiscordPresence() {
-        notifyChange()
-    }
-
     // ------------------------------------------------------------ MediaPlayer
 
     private fun load(song: Song, play: Boolean, startPos: Int = 0) {
@@ -858,13 +852,5 @@ class PlayerService : Service() {
 
     private fun notifyChange() {
         onChange?.invoke()
-        DiscordPresenceClient.publish(
-            settings = discordSettingsStore.read(),
-            song = current,
-            isActive = notifyEnabled,
-            isPlaying = playWhenReady,
-            positionMs = position(),
-            durationMs = duration()
-        )
     }
 }

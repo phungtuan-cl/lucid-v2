@@ -35,6 +35,5 @@ android {
 dependencies {
     // MediaSessionCompat + MediaMetadataCompat + PlaybackStateCompat
     implementation("androidx.media:media:1.7.0")
-    implementation("com.google.android.gms:play-services-auth:21.3.0")
     implementation("com.caverock:androidsvg-aar:1.4")
 }

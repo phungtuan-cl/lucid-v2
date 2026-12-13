@@ -14,8 +14,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.11.1
-      - name: Test Discord RPC companion
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_discord_rpc_companion.py'
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon
       - name: Upload APK
