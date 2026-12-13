@@ -36,4 +36,5 @@ dependencies {
     // MediaSessionCompat + MediaMetadataCompat + PlaybackStateCompat
     implementation("androidx.media:media:1.7.0")
     implementation("com.caverock:androidsvg-aar:1.4")
+    testImplementation("junit:junit:4.13.2")
 }

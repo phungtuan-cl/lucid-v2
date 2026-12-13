@@ -17,6 +17,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.PlaybackParams
 import android.media.session.MediaSession
 import android.net.Uri
 import android.os.Binder
@@ -30,6 +31,7 @@ import android.os.SystemClock
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
+import android.util.Log
 import java.util.concurrent.Executors
 
 /**
@@ -58,6 +60,7 @@ class PlayerService : Service() {
         private const val NOTIF_ID = 1
         private const val LIVE_UPDATE_NOTIF_ID = 2
         private const val LIVE_UPDATE_INTERVAL_MS = 1_000L
+        private const val TAG = "PlayerService"
     }
 
     inner class LocalBinder : Binder() {
@@ -80,6 +83,10 @@ class PlayerService : Service() {
     var repeatMode = REPEAT_OFF
         private set
     var sleepEndsAt = 0L
+        private set
+    var speedLevel = 0
+        private set
+    var pitchLevel = 0
         private set
     var lyricsDocument: LyricsDocument? = null
         private set
@@ -175,6 +182,8 @@ class PlayerService : Service() {
         lyricsRepository = LyricsRepository(contentResolver, filesDir)
         shuffle = prefs.getBoolean("shuffle", false)
         repeatMode = prefs.getInt("repeat", REPEAT_OFF)
+        speedLevel = PlaybackTuning.clampLevel(prefs.getInt("speedLevel", 0))
+        pitchLevel = PlaybackTuning.clampLevel(prefs.getInt("pitchLevel", 0))
 
         val channel = NotificationChannel(
             CHANNEL_ID, getString(R.string.channel_name), NotificationManager.IMPORTANCE_LOW
@@ -330,6 +339,60 @@ class PlayerService : Service() {
         prefs.edit().putInt("repeat", repeatMode).apply()
         syncSystem()
         notifyChange()
+    }
+
+    fun adjustSpeed(delta: Int): Boolean {
+        if (delta !in -1..1) return false
+        val nextLevel = PlaybackTuning.clampLevel(speedLevel + delta)
+        if (nextLevel == speedLevel) return true
+        return setPlaybackTuning(nextLevel, pitchLevel)
+    }
+
+    fun adjustPitch(delta: Int): Boolean {
+        if (delta !in -1..1) return false
+        val nextLevel = PlaybackTuning.clampLevel(pitchLevel + delta)
+        if (nextLevel == pitchLevel) return true
+        return setPlaybackTuning(speedLevel, nextLevel)
+    }
+
+    private fun setPlaybackTuning(newSpeedLevel: Int, newPitchLevel: Int): Boolean {
+        val activePlayer = player
+        if (prepared && activePlayer != null && !applyPlaybackTuning(
+                activePlayer,
+                newSpeedLevel,
+                newPitchLevel
+            )
+        ) {
+            return false
+        }
+        speedLevel = newSpeedLevel
+        pitchLevel = newPitchLevel
+        prefs.edit()
+            .putInt("speedLevel", speedLevel)
+            .putInt("pitchLevel", pitchLevel)
+            .apply()
+        syncSystem()
+        notifyChange()
+        return true
+    }
+
+    private fun applyPlaybackTuning(
+        target: MediaPlayer,
+        speed: Int = speedLevel,
+        pitch: Int = pitchLevel
+    ): Boolean {
+        return try {
+            target.playbackParams = PlaybackParams()
+                .setSpeed(PlaybackTuning.speedMultiplier(speed))
+                .setPitch(PlaybackTuning.pitchMultiplier(pitch))
+            true
+        } catch (error: IllegalArgumentException) {
+            Log.e(TAG, "Invalid playback speed or pitch", error)
+            false
+        } catch (error: IllegalStateException) {
+            Log.e(TAG, "Could not apply playback speed or pitch", error)
+            false
+        }
     }
 
     // ------------------------------------------------------------ hẹn giờ + hiệu ứng
@@ -541,6 +604,9 @@ class PlayerService : Service() {
             if (player === mp) {
                 prepared = true
                 errorCount = 0
+                if (!applyPlaybackTuning(mp)) {
+                    Log.e(TAG, "Using device defaults for playback speed and pitch")
+                }
                 if (pendingSeek > 0) mp.seekTo(pendingSeek)
                 if (playWhenReady) mp.start()
                 updateMetadata()
@@ -713,7 +779,11 @@ class PlayerService : Service() {
             PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
             PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SEEK_TO or
             PlaybackStateCompat.ACTION_STOP
-        val speed = if (state == PlaybackStateCompat.STATE_PLAYING) 1f else 0f
+        val speed = if (state == PlaybackStateCompat.STATE_PLAYING) {
+            PlaybackTuning.speedMultiplier(speedLevel)
+        } else {
+            0f
+        }
         session.setPlaybackState(
             PlaybackStateCompat.Builder()
                 .setActions(actions)

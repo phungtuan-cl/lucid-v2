@@ -20,6 +20,17 @@
     <string name="cd_repeat">Lặp lại</string>
     <string name="cd_volume">Âm lượng</string>
     <string name="cd_seek">Tua bài hát</string>
+    <string name="cd_speed_down">Giảm tốc độ phát</string>
+    <string name="cd_speed_up">Tăng tốc độ phát</string>
+    <string name="cd_pitch_down">Giảm pitch một bán âm</string>
+    <string name="cd_pitch_up">Tăng pitch một bán âm</string>
+    <string name="playback_speed">Tốc độ</string>
+    <string name="playback_pitch">Pitch</string>
+    <string name="playback_speed_default">1.0x</string>
+    <string name="playback_pitch_default">+0 st</string>
+    <string name="playback_speed_value">%.1fx</string>
+    <string name="playback_pitch_value">%+d st</string>
+    <string name="playback_tuning_error">Không thể áp dụng tốc độ hoặc pitch trên thiết bị này.</string>
     <string name="cd_search">Tìm kiếm</string>
     <string name="cd_menu">Thêm tùy chọn</string>
     <string name="cd_back">Quay lại</string>
