@@ -3,7 +3,6 @@ package com.lucid.player
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.ShortcutManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
@@ -12,6 +11,7 @@ import android.content.ServiceConnection
 import android.content.res.ColorStateList
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
