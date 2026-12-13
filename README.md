@@ -38,10 +38,11 @@ surfaces are controlled by Android and the device manufacturer.
 - Android Studio with Android SDK 36 to build the app.
 - JDK 17, Android Gradle Plugin 8.9.1, and Gradle 8.11.1.
 
-The YouTube OAuth Android client must be registered for `logzince.player` and
-the signing certificate used by the build. This application ID differs from
-the previous `com.lucid.player`, so Android installs it as a separate app
-instead of updating the older package.
+YouTube Music playlist sync requires Google Play services, a Google account,
+and an OAuth Android client registered for `logzince.player` and the signing
+certificate used by the installed APK. This application ID differs from the
+previous `com.lucid.player`, so Android installs it as a separate app instead
+of updating the older package.
 
 ## Build
 
@@ -62,6 +63,76 @@ app/build/outputs/apk/debug/app-debug.apk
 This repository does not include a Gradle wrapper. GitHub Actions installs
 Gradle 8.11.1, builds the debug APK on pushes and manual dispatches, and
 publishes it as the `LucidPlayer-apk` workflow artifact.
+
+## YouTube Music playlist sync
+
+This feature signs in with Google and uses the YouTube Data API v3 with the
+read-only `youtube.readonly` scope to copy playlist names and track metadata
+into Lucid Player. The app asks you to confirm before starting the connection
+and displays the signed-in account and number of synced playlists when the
+request succeeds. It does not upload, edit, or delete playlists.
+
+Lucid Player does not stream YouTube audio. Choose a synced track to open it in
+the official YouTube Music app (or a browser if that app is not installed).
+Lyrics are searched separately through LRCLIB; playback position from the
+external YouTube Music app is not available to Lucid Player.
+
+### Google Cloud setup
+
+The OAuth client must be configured by the developer of the APK. End users do
+not need to add a client ID or secret to the app.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create or
+   select a project and enable **YouTube Data API v3** under **APIs & Services
+   → Library**.
+2. Configure the OAuth consent screen. Set the app name and support email,
+   select **External** if this is a personal Google account, and add your
+   account under **Test users** while the app remains in testing.
+3. Under **APIs & Services → Credentials**, create an **OAuth client ID** of
+   type **Android**. Use the exact application ID `logzince.player` and the
+   SHA-1 certificate fingerprint of the APK that will be installed. Do not
+   create a Web application client for this Android sign-in flow and never
+   place a client secret in the Android source.
+4. Register every signing certificate used for testing and distribution. For
+   a locally built debug APK, get the SHA-1 with:
+
+   ```shell
+   keytool -list -v -alias androiddebugkey \
+     -keystore ~/.android/debug.keystore \
+     -storepass android -keypass android
+   ```
+
+   Use the certificate of the actual build, not a fingerprint copied from a
+   different machine or CI run. A release-signed APK needs the release
+   certificate fingerprint. If Google Play App Signing is used, register the
+   **App signing key certificate** shown in Play Console for the Play-installed
+   build.
+5. Install the APK, make sure Google Play services is present and updated, and
+   ensure the device has Internet access.
+6. In Lucid Player, open **Lists → YouTube Music → Sync YouTube Music
+   playlists** (or choose the same item from the app menu). Review the
+   connection explanation, tap **Continue**, choose a Google account, and
+   accept the read-only playlist permission. On a successful sync, the app
+   confirms the account and playlist count; synced playlists then appear under
+   the YouTube Music section.
+
+### Troubleshooting sign-in and connection
+
+- **Google sign-in error 10 (`DEVELOPER_ERROR`)**: the Android OAuth client
+  usually has the wrong package name or SHA-1. Confirm the installed APK uses
+  `logzince.player`, register its exact signing certificate, then wait for
+  Google Cloud configuration changes to propagate and retry.
+- **Permission denied or canceled**: retry the connection and accept the
+  YouTube read-only permission. The feature cannot sync playlists without it.
+- **HTTP 403 / access not configured**: enable YouTube Data API v3 in the same
+  Google Cloud project as the Android OAuth client. Confirm the account is
+  listed as a test user if the consent screen is still in testing.
+- **Network or API errors**: check Internet access, update Google Play
+  services, and retry. The sync confirmation is shown only after the playlist
+  API requests complete successfully.
+- **No playlists shown**: verify that the signed-in Google account has
+  playlists visible to it, then run sync again. Private or deleted videos may
+  be omitted from the displayed track list.
 
 ## Discord Rich Presence companion
 
