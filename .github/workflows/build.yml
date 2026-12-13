@@ -12,25 +12,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: ''
-      - name: Install Android SDK packages
-        run: |
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;30.0.16248370"
-          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
-      - uses: Swatinem/rust-cache@v2
-      - name: Install Slint host dependencies
-        run: sudo apt-get update && sudo apt-get install --yes pkg-config libfontconfig1-dev
-      - name: Install cargo-ndk
-        run: cargo install cargo-ndk --locked
-      - name: Test Rust library
-        run: cargo test --lib
-      - name: Build Rust Android library
-        run: ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar" cargo ndk -t arm64-v8a --platform 26 -o app/src/main/jniLibs build --release --lib
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.11.1

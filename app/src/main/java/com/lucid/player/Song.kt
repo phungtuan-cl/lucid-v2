@@ -12,12 +12,10 @@ data class Song(
     val albumId: Long,
     val folder: String,
     val dateAdded: Long,
-    val durationMs: Long,
-    val mediaUri: String? = null
+    val durationMs: Long
 ) {
     val uri: Uri
-        get() = mediaUri?.let(Uri::parse)
-            ?: ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+        get() = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
 
     val folderName: String
         get() {
