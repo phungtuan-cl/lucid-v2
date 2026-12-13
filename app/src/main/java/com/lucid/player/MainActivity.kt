@@ -60,6 +60,7 @@ import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.auth.api.signin.GoogleSignInStatusCodes
 import com.google.android.gms.common.api.Scope
 import java.io.File
 import java.util.concurrent.Executors
@@ -75,6 +76,7 @@ class MainActivity : Activity() {
         const val REQ_YOUTUBE_AUTH = 4
         const val REQ_APPEARANCE_BACKGROUND = 5
         const val REQ_APPEARANCE_LOGO = 6
+        const val REQ_YOUTUBE_SCOPE = 7
         const val YOUTUBE_MENU_ID = 4
         const val APPEARANCE_MENU_ID = 5
         const val DISCORD_MENU_ID = 6
@@ -98,6 +100,7 @@ class MainActivity : Activity() {
     private val youtubeExecutor = Executors.newSingleThreadExecutor()
     private val youtubeRepository = YouTubeMusicRepository()
     private val lyricsRepository by lazy { LyricsRepository(contentResolver, filesDir) }
+    private var pendingYouTubeAccount: GoogleSignInAccount? = null
     private var youtubeTracksInDetail: List<YouTubeTrack> = emptyList()
 
     private var tabIndex = TAB_LISTS
@@ -345,18 +348,63 @@ class MainActivity : Activity() {
             return
         }
         if (requestCode == REQ_YOUTUBE_SIGN_IN) {
-            if (resultCode != RESULT_OK || data == null) return
+            if (resultCode != RESULT_OK || data == null) {
+                Toast.makeText(this, R.string.youtube_sign_in_cancelled, Toast.LENGTH_LONG).show()
+                return
+            }
             try {
                 val account = GoogleSignIn.getSignedInAccountFromIntent(data)
                     .getResult(ApiException::class.java)
-                syncYouTubePlaylists(account)
+                pendingYouTubeAccount = account
+                val scope = Scope(YouTubeMusicRepository.YOUTUBE_READONLY_SCOPE)
+                if (GoogleSignIn.hasPermissions(account, scope)) {
+                    syncYouTubePlaylists(account)
+                } else {
+                    GoogleSignIn.requestPermissions(this, REQ_YOUTUBE_SCOPE, account, scope)
+                }
             } catch (e: ApiException) {
-                Toast.makeText(this, getString(R.string.youtube_sign_in_error, e.statusCode), Toast.LENGTH_LONG).show()
+                Toast.makeText(
+                    this,
+                    getString(
+                        R.string.youtube_sign_in_error,
+                        e.statusCode,
+                        GoogleSignInStatusCodes.getStatusCodeString(e.statusCode)
+                    ),
+                    Toast.LENGTH_LONG
+                ).show()
             }
             return
         }
-        if (requestCode == REQ_YOUTUBE_AUTH && resultCode == RESULT_OK) {
-            GoogleSignIn.getLastSignedInAccount(this)?.let(::syncYouTubePlaylists)
+        if (requestCode == REQ_YOUTUBE_SCOPE) {
+            if (resultCode != RESULT_OK) {
+                Toast.makeText(this, R.string.youtube_permission_cancelled, Toast.LENGTH_LONG).show()
+                return
+            }
+            val account = GoogleSignIn.getLastSignedInAccount(this) ?: pendingYouTubeAccount
+            if (account == null) {
+                Toast.makeText(this, R.string.youtube_account_missing, Toast.LENGTH_LONG).show()
+            } else {
+                pendingYouTubeAccount = account
+                if (GoogleSignIn.hasPermissions(
+                        account,
+                        Scope(YouTubeMusicRepository.YOUTUBE_READONLY_SCOPE)
+                    )
+                ) {
+                    syncYouTubePlaylists(account)
+                } else {
+                    Toast.makeText(this, R.string.youtube_permission_cancelled, Toast.LENGTH_LONG).show()
+                }
+            }
+            return
+        }
+        if (requestCode == REQ_YOUTUBE_AUTH) {
+            if (resultCode != RESULT_OK) {
+                Toast.makeText(this, R.string.youtube_permission_cancelled, Toast.LENGTH_LONG).show()
+                return
+            }
+            (pendingYouTubeAccount ?: GoogleSignIn.getLastSignedInAccount(this))
+                ?.let(::syncYouTubePlaylists)
+                ?: Toast.makeText(this, R.string.youtube_account_missing, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1310,10 +1358,26 @@ class MainActivity : Activity() {
     }
 
     private fun connectYouTube() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.youtube_connect_title)
+            .setMessage(R.string.youtube_connect_message)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.youtube_connect_confirm) { _, _ ->
+                beginYouTubeConnection()
+            }
+            .show()
+    }
+
+    private fun beginYouTubeConnection() {
         val scope = Scope(YouTubeMusicRepository.YOUTUBE_READONLY_SCOPE)
         val account = GoogleSignIn.getLastSignedInAccount(this)
-        if (account != null && GoogleSignIn.hasPermissions(account, scope)) {
-            syncYouTubePlaylists(account)
+        if (account != null) {
+            pendingYouTubeAccount = account
+            if (GoogleSignIn.hasPermissions(account, scope)) {
+                syncYouTubePlaylists(account)
+            } else {
+                GoogleSignIn.requestPermissions(this, REQ_YOUTUBE_SCOPE, account, scope)
+            }
             return
         }
 
@@ -1333,6 +1397,7 @@ class MainActivity : Activity() {
             Toast.makeText(this, R.string.youtube_account_missing, Toast.LENGTH_LONG).show()
             return
         }
+        pendingYouTubeAccount = account
         Toast.makeText(this, R.string.youtube_syncing, Toast.LENGTH_SHORT).show()
         youtubeExecutor.execute {
             try {
@@ -1341,14 +1406,17 @@ class MainActivity : Activity() {
                 youtubeStore.save(snapshots)
                 runOnUiThread {
                     renderLists()
-                    Toast.makeText(
-                        this,
-                        getString(R.string.youtube_sync_done, snapshots.size),
-                        Toast.LENGTH_LONG
-                    ).show()
+                    val email = account.email?.takeIf { it.isNotBlank() }
+                        ?: getString(R.string.youtube_account_unknown)
+                    AlertDialog.Builder(this)
+                        .setTitle(R.string.youtube_connected_title)
+                        .setMessage(getString(R.string.youtube_sync_done, email, snapshots.size))
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show()
                 }
             } catch (e: UserRecoverableAuthException) {
                 runOnUiThread {
+                    pendingYouTubeAccount = account
                     startActivityForResult(e.intent, REQ_YOUTUBE_AUTH)
                 }
             } catch (e: Exception) {
