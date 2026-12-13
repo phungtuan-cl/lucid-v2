@@ -1,14 +1,12 @@
 package com.lucid.player
 
 import android.Manifest
-import android.accounts.Account
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.IntentSender
 import android.content.ServiceConnection
 import android.content.res.ColorStateList
 import android.content.pm.PackageManager
@@ -49,25 +47,13 @@ import android.widget.ListView
 import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.SeekBar
-import android.widget.ArrayAdapter
 import android.widget.ScrollView
-import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
-import com.google.android.gms.common.api.ApiException
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions
-import com.google.android.gms.auth.api.signin.GoogleSignInStatusCodes
-import com.google.android.gms.common.api.Scope
-import com.google.android.gms.auth.api.identity.AuthorizationRequest
-import com.google.android.gms.auth.api.identity.AuthorizationResult
-import com.google.android.gms.auth.api.identity.Identity
 import java.io.File
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
@@ -76,13 +62,9 @@ class MainActivity : Activity() {
     private companion object {
         const val REQ_PERMS = 1
         const val REQ_LYRICS_FILE = 2
-        const val REQ_YOUTUBE_SIGN_IN = 3
-        const val REQ_YOUTUBE_AUTH = 4
         const val REQ_APPEARANCE_BACKGROUND = 5
         const val REQ_APPEARANCE_LOGO = 6
-        const val YOUTUBE_MENU_ID = 4
         const val APPEARANCE_MENU_ID = 5
-        const val DISCORD_MENU_ID = 6
         const val CUSTOM_SHORTCUT_ID = "lucid-player-custom-logo"
         const val TAB_LISTS = 0
         const val TAB_SONGS = 1
@@ -96,15 +78,9 @@ class MainActivity : Activity() {
     private var songs: List<Song> = emptyList()
     private lateinit var store: LibraryStore
     private lateinit var appearanceStore: AppearanceStore
-    private lateinit var discordSettingsStore: DiscordSettingsStore
-    private lateinit var youtubeStore: YouTubeMusicStore
     private lateinit var audio: AudioManager
     private val handler = Handler(Looper.getMainLooper())
-    private val youtubeExecutor = Executors.newSingleThreadExecutor()
-    private val youtubeRepository = YouTubeMusicRepository()
     private val lyricsRepository by lazy { LyricsRepository(contentResolver, filesDir) }
-    private var pendingYouTubeAccount: GoogleSignInAccount? = null
-    private var youtubeTracksInDetail: List<YouTubeTrack> = emptyList()
 
     private var tabIndex = TAB_LISTS
     private var searching = false
@@ -228,7 +204,6 @@ class MainActivity : Activity() {
                 s.importLyrics(pendingLyricsSongId, uri)
                 pendingLyricsUri = null
             }
-            s.refreshDiscordPresence()
             ensureQueue()
             render()
         }
@@ -268,8 +243,6 @@ class MainActivity : Activity() {
         audio = getSystemService(AudioManager::class.java)
         store = LibraryStore(this)
         appearanceStore = AppearanceStore(this)
-        discordSettingsStore = DiscordSettingsStore(this)
-        youtubeStore = YouTubeMusicStore(this)
 
         bindViews()
         setupInsets()
@@ -309,7 +282,6 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         unregisterBackCallback()
-        youtubeExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -349,48 +321,6 @@ class MainActivity : Activity() {
                 ).show()
             }
             return
-        }
-        if (requestCode == REQ_YOUTUBE_SIGN_IN) {
-            if (resultCode != RESULT_OK || data == null) {
-                Toast.makeText(this, R.string.youtube_sign_in_cancelled, Toast.LENGTH_LONG).show()
-                return
-            }
-            try {
-                val account = GoogleSignIn.getSignedInAccountFromIntent(data)
-                    .getResult(ApiException::class.java)
-                pendingYouTubeAccount = account
-                Toast.makeText(this, R.string.youtube_sign_in_success, Toast.LENGTH_SHORT).show()
-                requestYouTubeAuthorization(account)
-            } catch (e: ApiException) {
-                Toast.makeText(
-                    this,
-                    getString(
-                        R.string.youtube_sign_in_error,
-                        e.statusCode,
-                        GoogleSignInStatusCodes.getStatusCodeString(e.statusCode)
-                    ),
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-            return
-        }
-        if (requestCode == REQ_YOUTUBE_AUTH) {
-            if (resultCode != RESULT_OK) {
-                Toast.makeText(this, R.string.youtube_permission_cancelled, Toast.LENGTH_LONG).show()
-                return
-            }
-            val account = pendingYouTubeAccount
-            if (account == null) {
-                Toast.makeText(this, R.string.youtube_account_missing, Toast.LENGTH_LONG).show()
-                return
-            }
-            try {
-                val result = Identity.getAuthorizationClient(this)
-                    .getAuthorizationResultFromIntent(data)
-                syncYouTubePlaylists(account, result)
-            } catch (e: ApiException) {
-                showYouTubeAuthorizationError(e)
-            }
         }
     }
 
@@ -802,25 +732,6 @@ class MainActivity : Activity() {
         for (p in store.playlists()) {
             rows.add(Row("pl:${p.id}", p.name, getString(R.string.n_songs, playlistSongs(p.id).size)))
         }
-        rows.add(Row("youtube-section", getString(R.string.youtube_section), "", section = true))
-        rows.add(
-            Row(
-                "youtube-sync",
-                getString(R.string.youtube_sync),
-                getString(R.string.youtube_sync_hint),
-                placeholder = R.drawable.ic_music_note
-            )
-        )
-        youtubeStore.playlists().forEach { playlist ->
-            rows.add(
-                Row(
-                    "youtube-playlist:${playlist.id}",
-                    playlist.title,
-                    getString(R.string.n_songs, playlist.itemCount),
-                    placeholder = R.drawable.ic_music_note
-                )
-            )
-        }
         adLists.setRows(rows)
     }
 
@@ -838,9 +749,6 @@ class MainActivity : Activity() {
             tag == "added" -> openDetail(getString(R.string.list_added), addedSongs(), null, "", "")
             tag == "fav" -> openDetail(getString(R.string.list_fav), favoriteSongs(), null, "", "")
             tag == "folders" -> showFolderPicker()
-            tag == "youtube-sync" -> connectYouTube()
-            tag.startsWith("youtube-playlist:") ->
-                openYouTubePlaylist(tag.removePrefix("youtube-playlist:"))
             tag == "new" -> promptNewPlaylist(null)
             tag.startsWith("pl:") -> {
                 val id = tag.substring(3).toLongOrNull() ?: return
@@ -1004,9 +912,7 @@ class MainActivity : Activity() {
         pm.menu.add(0, 1, 0, R.string.menu_scan)
         pm.menu.add(0, 2, 1, R.string.menu_effect)
         pm.menu.add(0, 3, 2, R.string.menu_sleep)
-        pm.menu.add(0, YOUTUBE_MENU_ID, 3, R.string.youtube_sync)
-        pm.menu.add(0, APPEARANCE_MENU_ID, 4, R.string.menu_appearance)
-        pm.menu.add(0, DISCORD_MENU_ID, 5, R.string.menu_discord_rpc)
+        pm.menu.add(0, APPEARANCE_MENU_ID, 3, R.string.menu_appearance)
         pm.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> {
@@ -1021,16 +927,8 @@ class MainActivity : Activity() {
                     showSleepDialog()
                     true
                 }
-                YOUTUBE_MENU_ID -> {
-                    connectYouTube()
-                    true
-                }
                 APPEARANCE_MENU_ID -> {
                     showAppearanceMenu()
-                    true
-                }
-                DISCORD_MENU_ID -> {
-                    showDiscordSettings()
                     true
                 }
                 else -> false
@@ -1038,147 +936,6 @@ class MainActivity : Activity() {
         }
         pm.show()
     }
-
-    private fun showDiscordSettings() {
-        val saved = discordSettingsStore.read()
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(8))
-        }
-        val enabled = Switch(this).apply {
-            text = getString(R.string.discord_rpc_enable)
-            isChecked = saved.enabled
-        }
-        val host = EditText(this).apply {
-            hint = getString(R.string.discord_rpc_server_hint)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setSingleLine(true)
-            setText(saved.host)
-        }
-        val token = EditText(this).apply {
-            hint = getString(R.string.discord_rpc_token_hint)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine(true)
-            setText(saved.token)
-        }
-        val statusLine = Spinner(this)
-        val statusAdapter = ArrayAdapter.createFromResource(
-            this,
-            R.array.discord_rpc_status_options,
-            android.R.layout.simple_spinner_item
-        ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
-        statusLine.adapter = statusAdapter
-        statusLine.setSelection(
-            when (saved.statusLine) {
-                "title" -> 1
-                "album" -> 2
-                else -> 0
-            }
-        )
-        val showProgress = Switch(this).apply {
-            text = getString(R.string.discord_rpc_progress)
-            isChecked = saved.showProgress
-        }
-        val showArtwork = Switch(this).apply {
-            text = getString(R.string.discord_rpc_artwork)
-            isChecked = saved.showArtwork
-        }
-        val showArtistBadge = Switch(this).apply {
-            text = getString(R.string.discord_rpc_artist_badge)
-            isChecked = saved.showArtistBadge
-        }
-        val showWhenPaused = Switch(this).apply {
-            text = getString(R.string.discord_rpc_paused)
-            isChecked = saved.showWhenPaused
-        }
-        val helper = TextView(this).apply {
-            text = getString(R.string.discord_rpc_help)
-            textSize = 13f
-            alpha = 0.75f
-        }
-        val formSettings = {
-            DiscordSettings(
-                enabled = enabled.isChecked,
-                host = host.text.toString().trim(),
-                token = token.text.toString().trim(),
-                statusLine = when (statusLine.selectedItemPosition) {
-                    1 -> "title"
-                    2 -> "album"
-                    else -> "artist"
-                },
-                showProgress = showProgress.isChecked,
-                showArtwork = showArtwork.isChecked,
-                showArtistBadge = showArtistBadge.isChecked,
-                showWhenPaused = showWhenPaused.isChecked
-            )
-        }
-
-        content.addView(enabled)
-        content.addView(host, fieldParams())
-        content.addView(token, fieldParams())
-        content.addView(TextView(this).apply {
-            text = getString(R.string.discord_rpc_status_line)
-            setPadding(0, dp(12), 0, dp(4))
-        })
-        content.addView(statusLine)
-        content.addView(showProgress)
-        content.addView(showArtwork)
-        content.addView(showArtistBadge)
-        content.addView(showWhenPaused)
-        content.addView(helper, fieldParams())
-
-        val scroll = ScrollView(this).apply { addView(content) }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(R.string.discord_rpc_title)
-            .setView(scroll)
-            .setNeutralButton(R.string.discord_rpc_test, null)
-            .setPositiveButton(R.string.save, null)
-            .setNegativeButton(R.string.cancel, null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val settings = formSettings()
-                if (settings.enabled && !DiscordPresenceClient.isValidHost(settings.host)) {
-                    host.error = getString(R.string.discord_rpc_invalid_host)
-                    return@setOnClickListener
-                }
-                if (settings.enabled && settings.token.length < 32) {
-                    token.error = getString(R.string.discord_rpc_invalid_token)
-                    return@setOnClickListener
-                }
-                discordSettingsStore.save(settings)
-                service?.refreshDiscordPresence()
-                Toast.makeText(this, R.string.discord_rpc_saved, Toast.LENGTH_SHORT).show()
-                dialog.dismiss()
-            }
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                val settings = formSettings()
-                DiscordPresenceClient.testConnection(settings) { connected, message ->
-                    if (connected) {
-                        Toast.makeText(this, R.string.discord_rpc_test_ok, Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(
-                            this,
-                            getString(R.string.discord_rpc_test_error, message),
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
-            }
-        }
-        dialog.show()
-    }
-
-    private fun fieldParams(): LinearLayout.LayoutParams =
-        LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            topMargin = dp(8)
-        }
-
-    private fun dp(value: Int): Int =
-        (value * resources.displayMetrics.density).toInt()
 
     private fun showAppearanceMenu() {
         val options = arrayOf(
@@ -1343,250 +1100,6 @@ class MainActivity : Activity() {
         return manager.updateShortcuts(listOf(shortcut))
     }
 
-    private fun connectYouTube() {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.youtube_connect_title)
-            .setMessage(R.string.youtube_connect_message)
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.youtube_connect_confirm) { _, _ ->
-                beginYouTubeConnection()
-            }
-            .show()
-    }
-
-    private fun beginYouTubeConnection() {
-        val account = GoogleSignIn.getLastSignedInAccount(this)
-        if (account != null) {
-            pendingYouTubeAccount = account
-            requestYouTubeAuthorization(account)
-            return
-        }
-
-        val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-            .requestEmail()
-            .build()
-        startActivityForResult(
-            GoogleSignIn.getClient(this, options).signInIntent,
-            REQ_YOUTUBE_SIGN_IN
-        )
-    }
-
-    private fun requestYouTubeAuthorization(account: GoogleSignInAccount) {
-        val androidAccount = account.account
-            ?: account.email?.let { Account(it, "com.google") }
-        if (androidAccount == null) {
-            Toast.makeText(this, R.string.youtube_account_missing, Toast.LENGTH_LONG).show()
-            return
-        }
-        val request = AuthorizationRequest.builder()
-            .setAccount(androidAccount)
-            .setRequestedScopes(
-                listOf(Scope(YouTubeMusicRepository.YOUTUBE_READONLY_SCOPE))
-            )
-            .build()
-        Identity.getAuthorizationClient(this)
-            .authorize(request)
-            .addOnSuccessListener { result ->
-                if (result.hasResolution()) {
-                    val pendingIntent = result.pendingIntent
-                    if (pendingIntent == null) {
-                        Toast.makeText(this, R.string.youtube_authorization_failed, Toast.LENGTH_LONG).show()
-                    } else {
-                        try {
-                            startIntentSenderForResult(
-                                pendingIntent.intentSender,
-                                REQ_YOUTUBE_AUTH,
-                                null,
-                                0,
-                                0,
-                                0
-                            )
-                        } catch (e: IntentSender.SendIntentException) {
-                            Toast.makeText(
-                                this,
-                                getString(R.string.youtube_authorization_error, e.message ?: e.javaClass.simpleName),
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                    }
-                } else {
-                    syncYouTubePlaylists(account, result)
-                }
-            }
-            .addOnFailureListener(::showYouTubeAuthorizationError)
-    }
-
-    private fun showYouTubeAuthorizationError(error: Exception) {
-        val details = if (error is ApiException) {
-            getString(
-                R.string.youtube_sign_in_error,
-                error.statusCode,
-                GoogleSignInStatusCodes.getStatusCodeString(error.statusCode)
-            )
-        } else {
-            getString(
-                R.string.youtube_authorization_error,
-                error.message ?: error.javaClass.simpleName
-            )
-        }
-        Toast.makeText(this, details, Toast.LENGTH_LONG).show()
-    }
-
-    private fun syncYouTubePlaylists(
-        account: GoogleSignInAccount,
-        authorization: AuthorizationResult
-    ) {
-        val token = authorization.accessToken
-        if (token.isNullOrBlank()) {
-            Toast.makeText(this, R.string.youtube_access_token_missing, Toast.LENGTH_LONG).show()
-            return
-        }
-        syncYouTubePlaylists(account, token)
-    }
-
-    private fun syncYouTubePlaylists(account: GoogleSignInAccount, accessToken: String) {
-        pendingYouTubeAccount = account
-        Toast.makeText(this, R.string.youtube_syncing, Toast.LENGTH_SHORT).show()
-        youtubeExecutor.execute {
-            try {
-                val snapshots = youtubeRepository.syncPlaylists(accessToken)
-                youtubeStore.save(snapshots)
-                runOnUiThread {
-                    renderLists()
-                    val email = account.email?.takeIf { it.isNotBlank() }
-                        ?: getString(R.string.youtube_account_unknown)
-                    AlertDialog.Builder(this)
-                        .setTitle(R.string.youtube_connected_title)
-                        .setMessage(getString(R.string.youtube_sync_done, email, snapshots.size))
-                        .setPositiveButton(android.R.string.ok, null)
-                        .show()
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    val detail = when (e) {
-                        is YouTubeApiException -> youtubeApiErrorMessage(e)
-                        else -> e.message ?: e.javaClass.simpleName
-                    }
-                    showYouTubeSyncError(detail)
-                }
-            }
-        }
-    }
-
-    private fun showYouTubeSyncError(detail: String) {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.youtube_sync_error_title)
-            .setMessage(getString(R.string.youtube_sync_error, detail))
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.youtube_retry) { _, _ ->
-                pendingYouTubeAccount?.let(::requestYouTubeAuthorization)
-                    ?: connectYouTube()
-            }
-            .show()
-    }
-
-    private fun youtubeApiErrorMessage(error: YouTubeApiException): String {
-        val hint = when (error.reason) {
-            "accessNotConfigured" -> getString(R.string.youtube_api_not_enabled)
-            "insufficientPermissions", "authError" ->
-                getString(R.string.youtube_api_permission_denied)
-            "quotaExceeded", "dailyLimitExceeded" -> getString(R.string.youtube_api_quota_exceeded)
-            else -> error.detail.ifBlank { getString(R.string.youtube_api_unknown_reason) }
-        }
-        return getString(
-            R.string.youtube_api_error,
-            error.httpStatus,
-            error.reason.ifBlank { getString(R.string.youtube_api_unknown_reason) },
-            hint
-        )
-    }
-
-    private fun openYouTubePlaylist(playlistId: String) {
-        val playlist = youtubeStore.playlists().firstOrNull { it.id == playlistId } ?: return
-        val tracks = youtubeStore.tracks(playlistId)
-        youtubeTracksInDetail = tracks
-        detailSongs = emptyList()
-        detailTitle.text = playlist.title
-        detailInfo.visibility = View.GONE
-        adDetail.setRows(
-            tracks.map { track ->
-                Row(
-                    tag = "youtube-track:${track.videoId}",
-                    title = track.title,
-                    subtitle = track.artist,
-                    placeholder = R.drawable.ic_music_note
-                )
-            }
-        )
-        detailEmpty.visibility = if (tracks.isEmpty()) View.VISIBLE else View.GONE
-        btnPlayAll.visibility = View.GONE
-        showDetailRoot()
-    }
-
-    private fun showYouTubeTrackActions(track: YouTubeTrack) {
-        AlertDialog.Builder(this)
-            .setTitle(track.title)
-            .setItems(
-                arrayOf(getString(R.string.youtube_play), getString(R.string.youtube_lyrics))
-            ) { _, which ->
-                when (which) {
-                    0 -> openInYouTubeMusic(track)
-                    1 -> findYouTubeLyrics(track)
-                }
-            }
-            .show()
-    }
-
-    private fun openInYouTubeMusic(track: YouTubeTrack) {
-        val uri = Uri.parse("https://music.youtube.com/watch?v=${Uri.encode(track.videoId)}")
-        val musicIntent = Intent(Intent.ACTION_VIEW, uri)
-            .setPackage("com.google.android.apps.youtube.music")
-        try {
-            startActivity(musicIntent)
-        } catch (e: ActivityNotFoundException) {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, uri))
-            } catch (e: ActivityNotFoundException) {
-                Toast.makeText(this, R.string.youtube_open_error, Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
-    private fun findYouTubeLyrics(track: YouTubeTrack) {
-        Toast.makeText(this, R.string.lyrics_loading, Toast.LENGTH_SHORT).show()
-        youtubeExecutor.execute {
-            try {
-                val document = lyricsRepository.searchOnline("${track.title} ${track.artist}")
-                runOnUiThread {
-                    if (document == null) {
-                        Toast.makeText(this, R.string.lyrics_not_found, Toast.LENGTH_LONG).show()
-                    } else {
-                        val lyricsView = TextView(this).apply {
-                            text = document.lines.joinToString("\n") { it.text }
-                            textSize = 16f
-                            setTextColor(0xFFFFFFFF.toInt())
-                            setPadding(24, 8, 24, 8)
-                        }
-                        val scroll = ScrollView(this).apply { addView(lyricsView) }
-                        AlertDialog.Builder(this)
-                            .setTitle(track.title)
-                            .setView(scroll)
-                            .setPositiveButton(R.string.cancel, null)
-                            .show()
-                    }
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    Toast.makeText(
-                        this,
-                        getString(R.string.lyrics_error),
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        }
-    }
-
     private fun openAudioEffect() {
         val i = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL)
         i.putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
@@ -1625,12 +1138,7 @@ class MainActivity : Activity() {
         detailList.adapter = adDetail
         detailList.setOnItemClickListener { parent, _, position, _ ->
             val row = parent.getItemAtPosition(position) as? Row
-            if (row != null && row.tag.startsWith("youtube-track:")) {
-                val track = youtubeTracksInDetail.getOrNull(position)
-                if (track != null) showYouTubeTrackActions(track)
-            } else if (row != null) {
-                onRowClick(row, detailSongs)
-            }
+            if (row != null) onRowClick(row, detailSongs)
         }
         detailList.setOnItemLongClickListener { parent, _, position, _ ->
             val row = parent.getItemAtPosition(position) as? Row
@@ -1642,7 +1150,6 @@ class MainActivity : Activity() {
     }
 
     private fun openDetail(title: String, list: List<Song>, info: Song?, name: String, sub: String) {
-        youtubeTracksInDetail = emptyList()
         detailSongs = list
         detailTitle.text = title
         if (info != null) {

@@ -67,30 +67,6 @@
     <string name="appearance_shortcut_unsupported">Launcher hiện tại không hỗ trợ ghim shortcut.</string>
     <string name="appearance_shortcut_added">Đã yêu cầu ghim shortcut tùy chỉnh</string>
     <string name="appearance_shortcut_reset_failed">Không thể cập nhật shortcut đã ghim về logo mặc định.</string>
-    <string name="menu_discord_rpc">Discord RPC</string>
-    <string name="discord_rpc_title">Discord Rich Presence</string>
-    <string name="discord_rpc_enable">Hiện trạng thái Lucid Player trên Discord</string>
-    <string name="discord_rpc_server">Địa chỉ PC chạy companion</string>
-    <string name="discord_rpc_server_hint">Ví dụ: 192.168.1.20</string>
-    <string name="discord_rpc_token">Pairing token</string>
-    <string name="discord_rpc_token_hint">Token in trong cửa sổ companion PC</string>
-    <string name="discord_rpc_status_line">Dòng trạng thái</string>
-    <string name="discord_rpc_progress">Hiện tiến trình bài hát</string>
-    <string name="discord_rpc_artwork">Hiện logo Discord tĩnh (không tải ảnh bìa)</string>
-    <string name="discord_rpc_artist_badge">Hiện huy hiệu nghệ sĩ tĩnh</string>
-    <string name="discord_rpc_paused">Hiện trạng thái khi tạm dừng</string>
-    <string name="discord_rpc_help">Cần chạy companion trên PC có Discord desktop, cùng mạng Wi-Fi. Chỉ nhập IP riêng trong mạng nội bộ; không chuyển tiếp cổng ra Internet.</string>
-    <string name="discord_rpc_saved">Đã lưu cài đặt Discord RPC</string>
-    <string name="discord_rpc_test">Kiểm tra kết nối</string>
-    <string name="discord_rpc_test_ok">Đã kết nối với Discord desktop</string>
-    <string name="discord_rpc_test_error">Kết nối thất bại: %1$s</string>
-    <string name="discord_rpc_invalid_host">Hãy nhập địa chỉ IPv4 riêng (10.x, 172.16–31.x hoặc 192.168.x).</string>
-    <string name="discord_rpc_invalid_token">Pairing token không hợp lệ hoặc chưa được nhập.</string>
-    <string-array name="discord_rpc_status_options">
-        <item>Nghệ sĩ</item>
-        <item>Tên bài hát</item>
-        <item>Album</item>
-    </string-array>
     <string name="no_effect">Máy không có bộ chỉnh âm thanh hệ thống</string>
 
     <string name="scan_title">Quét nhạc</string>
@@ -135,33 +111,4 @@
     <string name="lyrics_not_found">Không tìm thấy lời. Hãy thử nhập file .lrc hoặc .txt.</string>
     <string name="lyrics_error">Không tải được lời. Kiểm tra kết nối hoặc nhập file lời bài hát.</string>
     <string name="lyrics_no_song">Hãy phát một bài hát trước.</string>
-    <string name="youtube_section">YouTube Music</string>
-    <string name="youtube_sync">Đồng bộ playlist YouTube Music</string>
-    <string name="youtube_sync_hint">Kết nối tài khoản Google để tải playlist</string>
-    <string name="youtube_connect_title">Kết nối YouTube Music</string>
-    <string name="youtube_connect_message">Lucid Player sẽ dùng tài khoản Google bạn chọn để đọc playlist và danh sách bài hát. Ứng dụng không phát nhạc YouTube trực tiếp. Bạn cần xác nhận trước khi tiếp tục.</string>
-    <string name="youtube_connect_confirm">Tiếp tục</string>
-    <string name="youtube_connected_title">Đã xác nhận kết nối</string>
-    <string name="youtube_syncing">Đang đồng bộ YouTube Music…</string>
-    <string name="youtube_sync_done">Đã kết nối tài khoản %1$s và đồng bộ %2$d playlist.</string>
-    <string name="youtube_sync_error">Không đồng bộ được YouTube: %1$s</string>
-    <string name="youtube_sync_error_title">Không tải được playlist</string>
-    <string name="youtube_retry">Thử lại</string>
-    <string name="youtube_sign_in_success">Đăng nhập Google thành công. Đang xin quyền đọc playlist…</string>
-    <string name="youtube_sign_in_error">Đăng nhập Google thất bại (%1$d: %2$s). Hãy kiểm tra cấu hình OAuth trong README.</string>
-    <string name="youtube_sign_in_cancelled">Bạn đã hủy đăng nhập Google.</string>
-    <string name="youtube_permission_cancelled">Chưa cấp quyền đọc playlist YouTube. Hãy thử kết nối lại và xác nhận quyền.</string>
-    <string name="youtube_authorization_failed">Không tạo được yêu cầu cấp quyền YouTube. Hãy thử kết nối lại.</string>
-    <string name="youtube_authorization_error">Không xin được quyền truy cập YouTube: %1$s</string>
-    <string name="youtube_access_token_missing">Google không trả access token YouTube. Hãy xác nhận lại quyền playlist và thử lại.</string>
-    <string name="youtube_api_error">YouTube API lỗi HTTP %1$d (%2$s): %3$s</string>
-    <string name="youtube_api_not_enabled">Hãy bật YouTube Data API v3 trong Google Cloud project của OAuth client.</string>
-    <string name="youtube_api_permission_denied">Tài khoản chưa cấp quyền đọc playlist. Hãy kết nối lại và chấp nhận quyền YouTube.</string>
-    <string name="youtube_api_quota_exceeded">Project đã hết hạn mức YouTube Data API. Hãy thử lại sau hoặc kiểm tra quota trong Google Cloud.</string>
-    <string name="youtube_api_unknown_reason">Không rõ nguyên nhân</string>
-    <string name="youtube_account_missing">Không lấy được tài khoản Google</string>
-    <string name="youtube_account_unknown">Tài khoản Google</string>
-    <string name="youtube_play">Phát bằng YouTube Music</string>
-    <string name="youtube_lyrics">Tìm lời bài hát trong Lucid</string>
-    <string name="youtube_open_error">Không mở được YouTube Music hoặc trình duyệt</string>
 </resources>
