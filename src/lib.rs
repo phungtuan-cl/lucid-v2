@@ -90,6 +90,7 @@ mod android {
             let activity = env
                 .new_global_ref(activity)
                 .map_err(|error| error.to_string())?;
+            drop(env);
             Ok(Self {
                 vm,
                 activity,
