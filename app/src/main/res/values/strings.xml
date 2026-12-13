@@ -96,4 +96,15 @@
     <string name="lyrics_not_found">Không tìm thấy lời. Hãy thử nhập file .lrc hoặc .txt.</string>
     <string name="lyrics_error">Không tải được lời. Kiểm tra kết nối hoặc nhập file lời bài hát.</string>
     <string name="lyrics_no_song">Hãy phát một bài hát trước.</string>
+    <string name="youtube_section">YouTube Music</string>
+    <string name="youtube_sync">Đồng bộ playlist YouTube Music</string>
+    <string name="youtube_sync_hint">Đăng nhập Google để tải playlist và bài hát</string>
+    <string name="youtube_syncing">Đang đồng bộ YouTube Music…</string>
+    <string name="youtube_sync_done">Đã đồng bộ %1$d playlist</string>
+    <string name="youtube_sync_error">Không đồng bộ được YouTube: %1$s</string>
+    <string name="youtube_sign_in_error">Đăng nhập Google thất bại (%1$d)</string>
+    <string name="youtube_account_missing">Không lấy được tài khoản Google</string>
+    <string name="youtube_play">Phát bằng YouTube Music</string>
+    <string name="youtube_lyrics">Tìm lời bài hát trong Lucid</string>
+    <string name="youtube_open_error">Không mở được YouTube Music hoặc trình duyệt</string>
 </resources>

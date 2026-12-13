@@ -2,6 +2,7 @@ package com.lucid.player
 
 import android.content.ContentResolver
 import android.net.Uri
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -127,13 +128,40 @@ class LyricsRepository(private val resolver: ContentResolver, filesDir: File) {
             if (connection.responseCode !in 200..299) {
                 throw IOException("Lyrics service returned HTTP ${connection.responseCode}")
             }
-
             val json = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val response = JSONObject(json)
             val lyrics = response.optString("syncedLyrics").takeUnless { it.isBlank() || it == "null" }
                 ?: response.optString("plainLyrics").takeUnless { it.isBlank() || it == "null" }
                 ?: return null
             return LyricsDocument.parse(lyrics).takeIf { it.lines.isNotEmpty() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    fun searchOnline(query: String): LyricsDocument? {
+        val url = URL("https://lrclib.net/api/search?q=${URLEncoder.encode(query, Charsets.UTF_8.name())}")
+        val connection = url.openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = CONNECT_TIMEOUT_MS
+            connection.readTimeout = READ_TIMEOUT_MS
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("User-Agent", "LucidPlayer/2.0 (Android)")
+            if (connection.responseCode !in 200..299) {
+                throw IOException("Lyrics service returned HTTP ${connection.responseCode}")
+            }
+            val array = JSONArray(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val lyrics = item.optString("syncedLyrics")
+                    .takeUnless { it.isBlank() || it == "null" }
+                    ?: item.optString("plainLyrics").takeUnless { it.isBlank() || it == "null" }
+                    ?: continue
+                val document = LyricsDocument.parse(lyrics)
+                if (document.lines.isNotEmpty()) return document
+            }
+            return null
         } finally {
             connection.disconnect()
         }
