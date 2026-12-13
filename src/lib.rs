@@ -4,6 +4,7 @@ slint::include_modules!();
 
 #[cfg(target_os = "android")]
 mod android {
+    use crate::MainWindow;
     use crate::library::{Song as Track, filter_songs, format_time, parse_library};
     use jni::{
         JavaVM,
@@ -89,6 +90,7 @@ mod android {
             let activity = env
                 .new_global_ref(activity)
                 .map_err(|error| error.to_string())?;
+            drop(env);
             Ok(Self {
                 vm,
                 activity,
