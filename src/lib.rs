@@ -4,6 +4,7 @@ slint::include_modules!();
 
 #[cfg(target_os = "android")]
 mod android {
+    use crate::MainWindow;
     use crate::library::{Song as Track, filter_songs, format_time, parse_library};
     use jni::{
         JavaVM,
