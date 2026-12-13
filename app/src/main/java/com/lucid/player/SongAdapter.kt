@@ -27,6 +27,7 @@ class SongAdapter(private val ctx: Context) : BaseAdapter() {
 
     private var rows: List<Row> = emptyList()
     private var playingTag: String = ""
+    private var accentColor: Int = Palette.DEFAULT
 
     fun setRows(list: List<Row>) {
         rows = list
@@ -38,6 +39,11 @@ class SongAdapter(private val ctx: Context) : BaseAdapter() {
             playingTag = tag
             notifyDataSetChanged()
         }
+    }
+
+    fun setAccentColor(color: Int) {
+        accentColor = color
+        notifyDataSetChanged()
     }
 
     override fun getCount(): Int = rows.size
@@ -63,7 +69,7 @@ class SongAdapter(private val ctx: Context) : BaseAdapter() {
         val v = convertView ?: inflater.inflate(R.layout.item_song, parent, false)
         val title = v.findViewById<TextView>(R.id.songTitle)
         title.text = row.title
-        title.setTextColor(if (row.tag == playingTag) Color.parseColor("#C9A8FF") else Color.WHITE)
+        title.setTextColor(if (row.tag == playingTag) accentColor else Color.WHITE)
         v.findViewById<TextView>(R.id.songArtist).text = row.subtitle
 
         val trailing = v.findViewById<TextView>(R.id.songDuration)
