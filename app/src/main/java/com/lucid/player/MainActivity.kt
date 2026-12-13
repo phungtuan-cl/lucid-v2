@@ -47,7 +47,9 @@ import android.widget.ListView
 import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.SeekBar
+import android.widget.ArrayAdapter
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -75,6 +77,7 @@ class MainActivity : Activity() {
         const val REQ_APPEARANCE_LOGO = 6
         const val YOUTUBE_MENU_ID = 4
         const val APPEARANCE_MENU_ID = 5
+        const val DISCORD_MENU_ID = 6
         const val CUSTOM_SHORTCUT_ID = "lucid-player-custom-logo"
         const val TAB_LISTS = 0
         const val TAB_SONGS = 1
@@ -88,6 +91,7 @@ class MainActivity : Activity() {
     private var songs: List<Song> = emptyList()
     private lateinit var store: LibraryStore
     private lateinit var appearanceStore: AppearanceStore
+    private lateinit var discordSettingsStore: DiscordSettingsStore
     private lateinit var youtubeStore: YouTubeMusicStore
     private lateinit var audio: AudioManager
     private val handler = Handler(Looper.getMainLooper())
@@ -218,6 +222,7 @@ class MainActivity : Activity() {
                 s.importLyrics(pendingLyricsSongId, uri)
                 pendingLyricsUri = null
             }
+            s.refreshDiscordPresence()
             ensureQueue()
             render()
         }
@@ -257,6 +262,7 @@ class MainActivity : Activity() {
         audio = getSystemService(AudioManager::class.java)
         store = LibraryStore(this)
         appearanceStore = AppearanceStore(this)
+        discordSettingsStore = DiscordSettingsStore(this)
         youtubeStore = YouTubeMusicStore(this)
 
         bindViews()
@@ -966,6 +972,7 @@ class MainActivity : Activity() {
         pm.menu.add(0, 3, 2, R.string.menu_sleep)
         pm.menu.add(0, YOUTUBE_MENU_ID, 3, R.string.youtube_sync)
         pm.menu.add(0, APPEARANCE_MENU_ID, 4, R.string.menu_appearance)
+        pm.menu.add(0, DISCORD_MENU_ID, 5, R.string.menu_discord_rpc)
         pm.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> {
@@ -988,11 +995,156 @@ class MainActivity : Activity() {
                     showAppearanceMenu()
                     true
                 }
+                DISCORD_MENU_ID -> {
+                    showDiscordSettings()
+                    true
+                }
                 else -> false
             }
         }
         pm.show()
     }
+
+    private fun showDiscordSettings() {
+        val saved = discordSettingsStore.read()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+        val enabled = Switch(this).apply {
+            text = getString(R.string.discord_rpc_enable)
+            isChecked = saved.enabled
+        }
+        val host = EditText(this).apply {
+            hint = getString(R.string.discord_rpc_server_hint)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine(true)
+            setText(saved.host)
+        }
+        val token = EditText(this).apply {
+            hint = getString(R.string.discord_rpc_token_hint)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+            setText(saved.token)
+        }
+        val statusLine = Spinner(this)
+        val statusAdapter = ArrayAdapter.createFromResource(
+            this,
+            R.array.discord_rpc_status_options,
+            android.R.layout.simple_spinner_item
+        ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        statusLine.adapter = statusAdapter
+        statusLine.setSelection(
+            when (saved.statusLine) {
+                "title" -> 1
+                "album" -> 2
+                else -> 0
+            }
+        )
+        val showProgress = Switch(this).apply {
+            text = getString(R.string.discord_rpc_progress)
+            isChecked = saved.showProgress
+        }
+        val showArtwork = Switch(this).apply {
+            text = getString(R.string.discord_rpc_artwork)
+            isChecked = saved.showArtwork
+        }
+        val showArtistBadge = Switch(this).apply {
+            text = getString(R.string.discord_rpc_artist_badge)
+            isChecked = saved.showArtistBadge
+        }
+        val showWhenPaused = Switch(this).apply {
+            text = getString(R.string.discord_rpc_paused)
+            isChecked = saved.showWhenPaused
+        }
+        val helper = TextView(this).apply {
+            text = getString(R.string.discord_rpc_help)
+            textSize = 13f
+            alpha = 0.75f
+        }
+        val formSettings = {
+            DiscordSettings(
+                enabled = enabled.isChecked,
+                host = host.text.toString().trim(),
+                token = token.text.toString().trim(),
+                statusLine = when (statusLine.selectedItemPosition) {
+                    1 -> "title"
+                    2 -> "album"
+                    else -> "artist"
+                },
+                showProgress = showProgress.isChecked,
+                showArtwork = showArtwork.isChecked,
+                showArtistBadge = showArtistBadge.isChecked,
+                showWhenPaused = showWhenPaused.isChecked
+            )
+        }
+
+        content.addView(enabled)
+        content.addView(host, fieldParams())
+        content.addView(token, fieldParams())
+        content.addView(TextView(this).apply {
+            text = getString(R.string.discord_rpc_status_line)
+            setPadding(0, dp(12), 0, dp(4))
+        })
+        content.addView(statusLine)
+        content.addView(showProgress)
+        content.addView(showArtwork)
+        content.addView(showArtistBadge)
+        content.addView(showWhenPaused)
+        content.addView(helper, fieldParams())
+
+        val scroll = ScrollView(this).apply { addView(content) }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.discord_rpc_title)
+            .setView(scroll)
+            .setNeutralButton(R.string.discord_rpc_test, null)
+            .setPositiveButton(R.string.save, null)
+            .setNegativeButton(R.string.cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val settings = formSettings()
+                if (settings.enabled && !DiscordPresenceClient.isValidHost(settings.host)) {
+                    host.error = getString(R.string.discord_rpc_invalid_host)
+                    return@setOnClickListener
+                }
+                if (settings.enabled && settings.token.length < 32) {
+                    token.error = getString(R.string.discord_rpc_invalid_token)
+                    return@setOnClickListener
+                }
+                discordSettingsStore.save(settings)
+                service?.refreshDiscordPresence()
+                Toast.makeText(this, R.string.discord_rpc_saved, Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val settings = formSettings()
+                DiscordPresenceClient.testConnection(settings) { connected, message ->
+                    if (connected) {
+                        Toast.makeText(this, R.string.discord_rpc_test_ok, Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(
+                            this,
+                            getString(R.string.discord_rpc_test_error, message),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun fieldParams(): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = dp(8)
+        }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 
     private fun showAppearanceMenu() {
         val options = arrayOf(

@@ -67,6 +67,30 @@
     <string name="appearance_shortcut_unsupported">Launcher hiện tại không hỗ trợ ghim shortcut.</string>
     <string name="appearance_shortcut_added">Đã yêu cầu ghim shortcut tùy chỉnh</string>
     <string name="appearance_shortcut_reset_failed">Không thể cập nhật shortcut đã ghim về logo mặc định.</string>
+    <string name="menu_discord_rpc">Discord RPC</string>
+    <string name="discord_rpc_title">Discord Rich Presence</string>
+    <string name="discord_rpc_enable">Hiện trạng thái Lucid Player trên Discord</string>
+    <string name="discord_rpc_server">Địa chỉ PC chạy companion</string>
+    <string name="discord_rpc_server_hint">Ví dụ: 192.168.1.20</string>
+    <string name="discord_rpc_token">Pairing token</string>
+    <string name="discord_rpc_token_hint">Token in trong cửa sổ companion PC</string>
+    <string name="discord_rpc_status_line">Dòng trạng thái</string>
+    <string name="discord_rpc_progress">Hiện tiến trình bài hát</string>
+    <string name="discord_rpc_artwork">Hiện logo Discord tĩnh (không tải ảnh bìa)</string>
+    <string name="discord_rpc_artist_badge">Hiện huy hiệu nghệ sĩ tĩnh</string>
+    <string name="discord_rpc_paused">Hiện trạng thái khi tạm dừng</string>
+    <string name="discord_rpc_help">Cần chạy companion trên PC có Discord desktop, cùng mạng Wi-Fi. Chỉ nhập IP riêng trong mạng nội bộ; không chuyển tiếp cổng ra Internet.</string>
+    <string name="discord_rpc_saved">Đã lưu cài đặt Discord RPC</string>
+    <string name="discord_rpc_test">Kiểm tra kết nối</string>
+    <string name="discord_rpc_test_ok">Đã kết nối với Discord desktop</string>
+    <string name="discord_rpc_test_error">Kết nối thất bại: %1$s</string>
+    <string name="discord_rpc_invalid_host">Hãy nhập địa chỉ IPv4 riêng (10.x, 172.16–31.x hoặc 192.168.x).</string>
+    <string name="discord_rpc_invalid_token">Pairing token không hợp lệ hoặc chưa được nhập.</string>
+    <string-array name="discord_rpc_status_options">
+        <item>Nghệ sĩ</item>
+        <item>Tên bài hát</item>
+        <item>Album</item>
+    </string-array>
     <string name="no_effect">Máy không có bộ chỉnh âm thanh hệ thống</string>
 
     <string name="scan_title">Quét nhạc</string>

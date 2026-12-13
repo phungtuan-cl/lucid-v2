@@ -106,6 +106,7 @@ class PlayerService : Service() {
     private lateinit var notifications: NotificationManager
     private lateinit var prefs: SharedPreferences
     private lateinit var store: LibraryStore
+    private lateinit var discordSettingsStore: DiscordSettingsStore
     private lateinit var lyricsRepository: LyricsRepository
     private var focusRequest: AudioFocusRequest? = null
 
@@ -172,6 +173,7 @@ class PlayerService : Service() {
         notifications = getSystemService(NotificationManager::class.java)
         prefs = getSharedPreferences("player", MODE_PRIVATE)
         store = LibraryStore(this)
+        discordSettingsStore = DiscordSettingsStore(this)
         lyricsRepository = LyricsRepository(contentResolver, filesDir)
         shuffle = prefs.getBoolean("shuffle", false)
         repeatMode = prefs.getInt("repeat", REPEAT_OFF)
@@ -406,6 +408,7 @@ class PlayerService : Service() {
                 p.start()
             } catch (e: IllegalStateException) {
             }
+            notifyChange()
             return
         }
         var n = cursor + 1
@@ -441,6 +444,7 @@ class PlayerService : Service() {
             pendingSeek = ms
         }
         updateState()
+        notifyChange()
     }
 
     fun position(): Int {
@@ -508,7 +512,12 @@ class PlayerService : Service() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         notifications.cancel(NOTIF_ID)
         notifyEnabled = false
+        notifyChange()
         stopSelf()
+    }
+
+    fun refreshDiscordPresence() {
+        notifyChange()
     }
 
     // ------------------------------------------------------------ MediaPlayer
@@ -849,5 +858,13 @@ class PlayerService : Service() {
 
     private fun notifyChange() {
         onChange?.invoke()
+        DiscordPresenceClient.publish(
+            settings = discordSettingsStore.read(),
+            song = current,
+            isActive = notifyEnabled,
+            isPlaying = playWhenReady,
+            positionMs = position(),
+            durationMs = duration()
+        )
     }
 }
