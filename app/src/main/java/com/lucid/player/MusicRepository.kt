@@ -25,7 +25,8 @@ object MusicRepository {
             MediaStore.Audio.Media.DATE_ADDED,
             MediaStore.Audio.Media.DURATION
         )
-        val selection = "${MediaStore.Audio.Media.DURATION} >= $minMs"
+        val selection =
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= $minMs"
         val sort = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
 
         try {
@@ -62,7 +63,7 @@ object MusicRepository {
                 }
             }
         } catch (e: SecurityException) {
-            throw e
+            // chưa có quyền đọc nhạc
         }
         return result
     }
