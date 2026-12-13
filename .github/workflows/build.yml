@@ -18,6 +18,8 @@ jobs:
         with:
           targets: aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
+      - name: Install Slint host dependencies
+        run: sudo apt-get update && sudo apt-get install --yes pkg-config libfontconfig1-dev
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
       - name: Test Rust library
