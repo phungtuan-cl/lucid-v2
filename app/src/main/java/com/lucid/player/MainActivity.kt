@@ -47,7 +47,14 @@ import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import com.google.android.gms.auth.UserRecoverableAuthException
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInAccount
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.Scope
 import java.io.File
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
@@ -56,6 +63,9 @@ class MainActivity : Activity() {
     private companion object {
         const val REQ_PERMS = 1
         const val REQ_LYRICS_FILE = 2
+        const val REQ_YOUTUBE_SIGN_IN = 3
+        const val REQ_YOUTUBE_AUTH = 4
+        const val YOUTUBE_MENU_ID = 4
         const val TAB_LISTS = 0
         const val TAB_SONGS = 1
         const val TAB_ARTISTS = 2
@@ -67,8 +77,13 @@ class MainActivity : Activity() {
     private var service: PlayerService? = null
     private var songs: List<Song> = emptyList()
     private lateinit var store: LibraryStore
+    private lateinit var youtubeStore: YouTubeMusicStore
     private lateinit var audio: AudioManager
     private val handler = Handler(Looper.getMainLooper())
+    private val youtubeExecutor = Executors.newSingleThreadExecutor()
+    private val youtubeRepository = YouTubeMusicRepository()
+    private val lyricsRepository by lazy { LyricsRepository(contentResolver, filesDir) }
+    private var youtubeTracksInDetail: List<YouTubeTrack> = emptyList()
 
     private var tabIndex = TAB_LISTS
     private var searching = false
@@ -226,6 +241,7 @@ class MainActivity : Activity() {
         volumeControlStream = AudioManager.STREAM_MUSIC
         audio = getSystemService(AudioManager::class.java)
         store = LibraryStore(this)
+        youtubeStore = YouTubeMusicStore(this)
 
         bindViews()
         setupInsets()
@@ -264,6 +280,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         unregisterBackCallback()
+        youtubeExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -278,6 +295,21 @@ class MainActivity : Activity() {
             } else {
                 currentService.importLyrics(pendingLyricsSongId, uri)
             }
+            return
+        }
+        if (requestCode == REQ_YOUTUBE_SIGN_IN) {
+            if (resultCode != RESULT_OK || data == null) return
+            try {
+                val account = GoogleSignIn.getSignedInAccountFromIntent(data)
+                    .getResult(ApiException::class.java)
+                syncYouTubePlaylists(account)
+            } catch (e: ApiException) {
+                Toast.makeText(this, getString(R.string.youtube_sign_in_error, e.statusCode), Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        if (requestCode == REQ_YOUTUBE_AUTH && resultCode == RESULT_OK) {
+            GoogleSignIn.getLastSignedInAccount(this)?.let(::syncYouTubePlaylists)
         }
     }
 
@@ -682,6 +714,25 @@ class MainActivity : Activity() {
         for (p in store.playlists()) {
             rows.add(Row("pl:${p.id}", p.name, getString(R.string.n_songs, playlistSongs(p.id).size)))
         }
+        rows.add(Row("youtube-section", getString(R.string.youtube_section), "", section = true))
+        rows.add(
+            Row(
+                "youtube-sync",
+                getString(R.string.youtube_sync),
+                getString(R.string.youtube_sync_hint),
+                placeholder = R.drawable.ic_music_note
+            )
+        )
+        youtubeStore.playlists().forEach { playlist ->
+            rows.add(
+                Row(
+                    "youtube-playlist:${playlist.id}",
+                    playlist.title,
+                    getString(R.string.n_songs, playlist.itemCount),
+                    placeholder = R.drawable.ic_music_note
+                )
+            )
+        }
         adLists.setRows(rows)
     }
 
@@ -699,6 +750,9 @@ class MainActivity : Activity() {
             tag == "added" -> openDetail(getString(R.string.list_added), addedSongs(), null, "", "")
             tag == "fav" -> openDetail(getString(R.string.list_fav), favoriteSongs(), null, "", "")
             tag == "folders" -> showFolderPicker()
+            tag == "youtube-sync" -> connectYouTube()
+            tag.startsWith("youtube-playlist:") ->
+                openYouTubePlaylist(tag.removePrefix("youtube-playlist:"))
             tag == "new" -> promptNewPlaylist(null)
             tag.startsWith("pl:") -> {
                 val id = tag.substring(3).toLongOrNull() ?: return
@@ -862,6 +916,7 @@ class MainActivity : Activity() {
         pm.menu.add(0, 1, 0, R.string.menu_scan)
         pm.menu.add(0, 2, 1, R.string.menu_effect)
         pm.menu.add(0, 3, 2, R.string.menu_sleep)
+        pm.menu.add(0, YOUTUBE_MENU_ID, 3, R.string.youtube_sync)
         pm.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> {
@@ -876,10 +931,154 @@ class MainActivity : Activity() {
                     showSleepDialog()
                     true
                 }
+                YOUTUBE_MENU_ID -> {
+                    connectYouTube()
+                    true
+                }
                 else -> false
             }
         }
         pm.show()
+    }
+
+    private fun connectYouTube() {
+        val scope = Scope(YouTubeMusicRepository.YOUTUBE_READONLY_SCOPE)
+        val account = GoogleSignIn.getLastSignedInAccount(this)
+        if (account != null && GoogleSignIn.hasPermissions(account, scope)) {
+            syncYouTubePlaylists(account)
+            return
+        }
+
+        val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestEmail()
+            .requestScopes(scope)
+            .build()
+        startActivityForResult(
+            GoogleSignIn.getClient(this, options).signInIntent,
+            REQ_YOUTUBE_SIGN_IN
+        )
+    }
+
+    private fun syncYouTubePlaylists(account: GoogleSignInAccount) {
+        val googleAccount = account.account
+        if (googleAccount == null) {
+            Toast.makeText(this, R.string.youtube_account_missing, Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, R.string.youtube_syncing, Toast.LENGTH_SHORT).show()
+        youtubeExecutor.execute {
+            try {
+                val token = youtubeRepository.accessToken(applicationContext, googleAccount)
+                val snapshots = youtubeRepository.syncPlaylists(token)
+                youtubeStore.save(snapshots)
+                runOnUiThread {
+                    renderLists()
+                    Toast.makeText(
+                        this,
+                        getString(R.string.youtube_sync_done, snapshots.size),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } catch (e: UserRecoverableAuthException) {
+                runOnUiThread {
+                    startActivityForResult(e.intent, REQ_YOUTUBE_AUTH)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        getString(R.string.youtube_sync_error, e.message ?: e.javaClass.simpleName),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private fun openYouTubePlaylist(playlistId: String) {
+        val playlist = youtubeStore.playlists().firstOrNull { it.id == playlistId } ?: return
+        val tracks = youtubeStore.tracks(playlistId)
+        youtubeTracksInDetail = tracks
+        detailSongs = emptyList()
+        detailTitle.text = playlist.title
+        detailInfo.visibility = View.GONE
+        adDetail.setRows(
+            tracks.map { track ->
+                Row(
+                    tag = "youtube-track:${track.videoId}",
+                    title = track.title,
+                    subtitle = track.artist,
+                    placeholder = R.drawable.ic_music_note
+                )
+            }
+        )
+        detailEmpty.visibility = if (tracks.isEmpty()) View.VISIBLE else View.GONE
+        btnPlayAll.visibility = View.GONE
+        showDetailRoot()
+    }
+
+    private fun showYouTubeTrackActions(track: YouTubeTrack) {
+        AlertDialog.Builder(this)
+            .setTitle(track.title)
+            .setItems(
+                arrayOf(getString(R.string.youtube_play), getString(R.string.youtube_lyrics))
+            ) { _, which ->
+                when (which) {
+                    0 -> openInYouTubeMusic(track)
+                    1 -> findYouTubeLyrics(track)
+                }
+            }
+            .show()
+    }
+
+    private fun openInYouTubeMusic(track: YouTubeTrack) {
+        val uri = Uri.parse("https://music.youtube.com/watch?v=${Uri.encode(track.videoId)}")
+        val musicIntent = Intent(Intent.ACTION_VIEW, uri)
+            .setPackage("com.google.android.apps.youtube.music")
+        try {
+            startActivity(musicIntent)
+        } catch (e: ActivityNotFoundException) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, uri))
+            } catch (e: ActivityNotFoundException) {
+                Toast.makeText(this, R.string.youtube_open_error, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun findYouTubeLyrics(track: YouTubeTrack) {
+        Toast.makeText(this, R.string.lyrics_loading, Toast.LENGTH_SHORT).show()
+        youtubeExecutor.execute {
+            try {
+                val document = lyricsRepository.searchOnline("${track.title} ${track.artist}")
+                runOnUiThread {
+                    if (document == null) {
+                        Toast.makeText(this, R.string.lyrics_not_found, Toast.LENGTH_LONG).show()
+                    } else {
+                        val lyricsView = TextView(this).apply {
+                            text = document.lines.joinToString("\n") { it.text }
+                            textSize = 16f
+                            setTextColor(0xFFFFFFFF.toInt())
+                            setPadding(24, 8, 24, 8)
+                        }
+                        val scroll = ScrollView(this).apply { addView(lyricsView) }
+                        AlertDialog.Builder(this)
+                            .setTitle(track.title)
+                            .setView(scroll)
+                            .setPositiveButton(R.string.cancel, null)
+                            .show()
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        getString(R.string.lyrics_error),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
     }
 
     private fun openAudioEffect() {
@@ -920,7 +1119,12 @@ class MainActivity : Activity() {
         detailList.adapter = adDetail
         detailList.setOnItemClickListener { parent, _, position, _ ->
             val row = parent.getItemAtPosition(position) as? Row
-            if (row != null) onRowClick(row, detailSongs)
+            if (row != null && row.tag.startsWith("youtube-track:")) {
+                val track = youtubeTracksInDetail.getOrNull(position)
+                if (track != null) showYouTubeTrackActions(track)
+            } else if (row != null) {
+                onRowClick(row, detailSongs)
+            }
         }
         detailList.setOnItemLongClickListener { parent, _, position, _ ->
             val row = parent.getItemAtPosition(position) as? Row
@@ -932,6 +1136,7 @@ class MainActivity : Activity() {
     }
 
     private fun openDetail(title: String, list: List<Song>, info: Song?, name: String, sub: String) {
+        youtubeTracksInDetail = emptyList()
         detailSongs = list
         detailTitle.text = title
         if (info != null) {
@@ -960,6 +1165,10 @@ class MainActivity : Activity() {
         detailEmpty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
         btnPlayAll.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
 
+        showDetailRoot()
+    }
+
+    private fun showDetailRoot() {
         if (!detailOpen) {
             detailOpen = true
             detailRoot.animate().cancel()
