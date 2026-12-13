@@ -1,8 +1,6 @@
 package com.lucid.player
 
-import android.accounts.Account
 import android.content.Context
-import com.google.android.gms.auth.GoogleAuthUtil
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -97,13 +95,6 @@ class YouTubeMusicStore(context: Context) {
 }
 
 class YouTubeMusicRepository {
-    fun accessToken(context: Context, account: Account): String =
-        GoogleAuthUtil.getToken(
-            context,
-            account,
-            "oauth2:$YOUTUBE_READONLY_SCOPE"
-        )
-
     fun syncPlaylists(accessToken: String): List<YouTubePlaylistSnapshot> {
         val playlists = ArrayList<YouTubePlaylist>()
         var pageToken: String? = null
@@ -195,10 +186,15 @@ class YouTubeMusicRepository {
                 ?.use { it.readText() }
                 .orEmpty()
             if (status !in 200..299) {
-                val reason = runCatching {
-                    JSONObject(body).getJSONObject("error").optString("message")
-                }.getOrNull().orEmpty()
-                throw IOException(reason.ifBlank { "YouTube Data API returned HTTP $status" })
+                val error = runCatching {
+                    JSONObject(body).optJSONObject("error")
+                }.getOrNull()
+                val message = error?.optString("message").orEmpty()
+                val reason = error?.optJSONArray("errors")
+                    ?.optJSONObject(0)
+                    ?.optString("reason")
+                    .orEmpty()
+                throw YouTubeApiException(status, reason, message)
             }
             return JSONObject(body)
         } finally {
@@ -214,3 +210,9 @@ class YouTubeMusicRepository {
         private const val TIMEOUT_MS = 15_000
     }
 }
+
+class YouTubeApiException(
+    val httpStatus: Int,
+    val reason: String,
+    val detail: String
+) : IOException(detail.ifBlank { "YouTube Data API request failed" })

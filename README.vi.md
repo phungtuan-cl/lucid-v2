@@ -110,9 +110,14 @@ thêm client ID hoặc client secret vào ứng dụng.
    Internet.
 6. Trong Lucid Player, mở **Danh sách → YouTube Music → Đồng bộ playlist
    YouTube Music** (hoặc chọn mục tương tự trong menu ứng dụng). Xem thông
-   báo kết nối, nhấn **Tiếp tục**, chọn tài khoản Google và chấp nhận quyền
-   chỉ đọc playlist. Khi đồng bộ thành công, ứng dụng xác nhận tài khoản và
-   số playlist; playlist sẽ xuất hiện trong mục YouTube Music.
+   báo kết nối và nhấn **Tiếp tục**.
+7. Chọn tài khoản Google. Sau khi đăng nhập tài khoản thành công, Google sẽ
+   hiện một bước xác nhận riêng để cấp quyền đọc playlist YouTube. Chấp nhận
+   quyền chỉ đọc này. Lucid sẽ lấy access token rồi gọi YouTube Data API v3
+   để tải playlist và thông tin bài hát. Khi hoàn tất, ứng dụng xác nhận tài
+   khoản cùng số playlist; playlist sẽ xuất hiện trong mục YouTube Music.
+   Đăng nhập tài khoản thành công chưa đồng nghĩa đã cấp quyền truy cập API
+   YouTube.
 
 ### Khắc phục lỗi đăng nhập và kết nối
 
@@ -122,6 +127,10 @@ thêm client ID hoặc client secret vào ứng dụng.
   cập nhật trước khi thử lại.
 - **Từ chối hoặc hủy quyền**: thử kết nối lại và chấp nhận quyền YouTube chỉ
   đọc. Không thể đồng bộ playlist nếu thiếu quyền này.
+- **Đăng nhập tài khoản thành công nhưng không tải được playlist**: hoàn tất
+  bước xác nhận quyền YouTube chỉ đọc sau khi chọn tài khoản. Ứng dụng sẽ
+  hiển thị mã HTTP và nguyên nhân API để phân biệt API chưa bật, thiếu scope,
+  hết quota hoặc lỗi mạng. Nút **Thử lại** sẽ yêu cầu cấp quyền lại.
 - **HTTP 403 / access not configured**: bật YouTube Data API v3 trong cùng
   Google Cloud project với Android OAuth client. Nếu màn hình đồng ý OAuth
   đang ở chế độ thử nghiệm, hãy kiểm tra tài khoản đã nằm trong danh sách
