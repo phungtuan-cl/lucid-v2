@@ -88,4 +88,12 @@
     <string name="unknown_title">Không rõ tên</string>
     <string name="unknown_artist">Không rõ nghệ sĩ</string>
     <string name="unknown_album">Không rõ album</string>
+    <string name="lyrics_title">Lời bài hát</string>
+    <string name="lyrics_search">Tìm online</string>
+    <string name="lyrics_import">Nhập file</string>
+    <string name="lyrics_hint">LRCLIB sẽ nhận tên bài/nghệ sĩ/album để tìm lời; hoặc nhập file .lrc/.txt.</string>
+    <string name="lyrics_loading">Đang tìm lời trên LRCLIB…</string>
+    <string name="lyrics_not_found">Không tìm thấy lời. Hãy thử nhập file .lrc hoặc .txt.</string>
+    <string name="lyrics_error">Không tải được lời. Kiểm tra kết nối hoặc nhập file lời bài hát.</string>
+    <string name="lyrics_no_song">Hãy phát một bài hát trước.</string>
 </resources>
