@@ -18,6 +18,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.session.MediaSession
+import android.net.Uri
 import android.os.Binder
 import android.os.Build
 import android.os.Bundle
@@ -38,6 +39,10 @@ import java.util.concurrent.Executors
  * - Android 16 (API 36+): MediaStyle được giữ nguyên; Live Update tiến trình dùng notification riêng.
  */
 class PlayerService : Service() {
+
+    enum class LyricsStatus {
+        NONE, LOADING, AVAILABLE, NOT_FOUND, ERROR
+    }
 
     companion object {
         const val ACTION_TOGGLE = "com.lucid.player.TOGGLE"
@@ -76,6 +81,10 @@ class PlayerService : Service() {
         private set
     var sleepEndsAt = 0L
         private set
+    var lyricsDocument: LyricsDocument? = null
+        private set
+    var lyricsStatus = LyricsStatus.NONE
+        private set
 
     val isPlaying: Boolean get() = playWhenReady
     val isLoading: Boolean get() = current != null && player != null && !prepared
@@ -90,16 +99,19 @@ class PlayerService : Service() {
     private var resumeOnFocus = false
     private var notifyEnabled = false
     private var artToken = 0
+    private var lyricsRequestToken = 0
 
     private lateinit var session: MediaSessionCompat
     private lateinit var audioManager: AudioManager
     private lateinit var notifications: NotificationManager
     private lateinit var prefs: SharedPreferences
     private lateinit var store: LibraryStore
+    private lateinit var lyricsRepository: LyricsRepository
     private var focusRequest: AudioFocusRequest? = null
 
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
+    private val lyricsIo = Executors.newSingleThreadExecutor()
     private val liveUpdateRunnable = object : Runnable {
         override fun run() {
             val song = current
@@ -160,6 +172,7 @@ class PlayerService : Service() {
         notifications = getSystemService(NotificationManager::class.java)
         prefs = getSharedPreferences("player", MODE_PRIVATE)
         store = LibraryStore(this)
+        lyricsRepository = LyricsRepository(contentResolver, filesDir)
         shuffle = prefs.getBoolean("shuffle", false)
         repeatMode = prefs.getInt("repeat", REPEAT_OFF)
 
@@ -238,6 +251,7 @@ class PlayerService : Service() {
         session.isActive = false
         session.release()
         io.shutdownNow()
+        lyricsIo.shutdownNow()
         super.onDestroy()
     }
 
@@ -455,6 +469,40 @@ class PlayerService : Service() {
         prefs.edit().putLong("lastId", s.id).putInt("pos", position()).apply()
     }
 
+    fun findLyricsOnline() {
+        current?.let { requestLyrics(it, forceOnline = true) }
+    }
+
+    fun importLyrics(songId: Long, uri: Uri) {
+        if (songId < 0L) return
+        val isCurrentSong = current?.id == songId
+        val token = if (isCurrentSong) ++lyricsRequestToken else -1
+        if (isCurrentSong) {
+            lyricsStatus = LyricsStatus.LOADING
+            lyricsDocument = null
+            notifyChange()
+        }
+        lyricsIo.execute {
+            try {
+                val document = lyricsRepository.importFile(songId, uri)
+                main.post {
+                    if (isCurrentSong && token == lyricsRequestToken && current?.id == songId) {
+                        lyricsDocument = document
+                        lyricsStatus = LyricsStatus.AVAILABLE
+                        notifyChange()
+                    }
+                }
+            } catch (e: Exception) {
+                main.post {
+                    if (isCurrentSong && token == lyricsRequestToken && current?.id == songId) {
+                        lyricsStatus = LyricsStatus.ERROR
+                        notifyChange()
+                    }
+                }
+            }
+        }
+    }
+
     private fun stopAll() {
         pauseInternal(true)
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -512,6 +560,7 @@ class PlayerService : Service() {
         }
 
         loadArt(song)
+        requestLyrics(song, forceOnline = false)
         updateMetadata()
         syncSystem()
         notifyChange()
@@ -558,6 +607,38 @@ class PlayerService : Service() {
                     updateMetadata()
                     syncSystem()
                     notifyChange()
+                }
+            }
+        }
+    }
+
+    private fun requestLyrics(song: Song, forceOnline: Boolean) {
+        val token = ++lyricsRequestToken
+        lyricsDocument = null
+        lyricsStatus = LyricsStatus.LOADING
+        notifyChange()
+        lyricsIo.execute {
+            try {
+                val cached = if (forceOnline) null else lyricsRepository.read(song.id)
+                val document = cached ?: lyricsRepository.fetchOnline(song)
+                if (document != null && cached == null) lyricsRepository.cache(song.id, document)
+                main.post {
+                    if (token == lyricsRequestToken && current?.id == song.id) {
+                        lyricsDocument = document
+                        lyricsStatus = if (document == null) {
+                            LyricsStatus.NOT_FOUND
+                        } else {
+                            LyricsStatus.AVAILABLE
+                        }
+                        notifyChange()
+                    }
+                }
+            } catch (e: Exception) {
+                main.post {
+                    if (token == lyricsRequestToken && current?.id == song.id) {
+                        lyricsStatus = LyricsStatus.ERROR
+                        notifyChange()
+                    }
                 }
             }
         }

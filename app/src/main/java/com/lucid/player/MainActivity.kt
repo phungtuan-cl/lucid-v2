@@ -11,9 +11,11 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Outline
+import android.graphics.Typeface
 import android.media.AudioManager
 import android.media.MediaScannerConnection
 import android.media.audiofx.AudioEffect
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -21,7 +23,10 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.text.Editable
+import android.text.SpannableStringBuilder
 import android.text.TextWatcher
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -36,6 +41,7 @@ import android.widget.ListView
 import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.SeekBar
+import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -49,6 +55,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val REQ_PERMS = 1
+        const val REQ_LYRICS_FILE = 2
         const val TAB_LISTS = 0
         const val TAB_SONGS = 1
         const val TAB_ARTISTS = 2
@@ -76,6 +83,11 @@ class MainActivity : Activity() {
     private var volumeTouching = false
     private var shownArt: Bitmap? = null
     private var lastPlayingId = -1L
+    private var lastLyricsSongId = -1L
+    private var lastLyricsLine = Int.MIN_VALUE
+    private var lastLyricsStatus = PlayerService.LyricsStatus.NONE
+    private var pendingLyricsSongId = -1L
+    private var pendingLyricsUri: Uri? = null
 
     // ---------------------------------------------------------------- views: gốc + trang chủ
     private lateinit var root: FrameLayout
@@ -158,6 +170,11 @@ class MainActivity : Activity() {
     private lateinit var btnRepeat: ImageButton
     private lateinit var btnAdd: ImageButton
     private lateinit var volume: SeekBar
+    private lateinit var btnLyricsOnline: TextView
+    private lateinit var btnLyricsImport: TextView
+    private lateinit var lyricsStatusText: TextView
+    private lateinit var lyricsText: TextView
+    private lateinit var lyricsScroll: ScrollView
 
     private fun <T : View> v(id: Int): T = findViewById(id)
 
@@ -167,6 +184,10 @@ class MainActivity : Activity() {
             val s = (binder as PlayerService.LocalBinder).service
             service = s
             s.onChange = { render() }
+            pendingLyricsUri?.let { uri ->
+                s.importLyrics(pendingLyricsSongId, uri)
+                pendingLyricsUri = null
+            }
             ensureQueue()
             render()
         }
@@ -186,6 +207,7 @@ class MainActivity : Activity() {
                     seek.progress = pos
                     timeNow.text = formatTime(pos)
                 }
+                updateLyrics(s, pos)
             }
             if (nowOpen && !volumeTouching) {
                 val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -243,6 +265,20 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         unregisterBackCallback()
         super.onDestroy()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_LYRICS_FILE && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            val currentService = service
+            if (currentService == null) {
+                pendingLyricsUri = uri
+            } else {
+                currentService.importLyrics(pendingLyricsSongId, uri)
+            }
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -357,6 +393,11 @@ class MainActivity : Activity() {
         btnRepeat = v(R.id.btnRepeat)
         btnAdd = v(R.id.btnAdd)
         volume = v(R.id.volume)
+        btnLyricsOnline = v(R.id.btnLyricsOnline)
+        btnLyricsImport = v(R.id.btnLyricsImport)
+        lyricsStatusText = v(R.id.lyricsStatus)
+        lyricsText = v(R.id.lyricsText)
+        lyricsScroll = v(R.id.lyricsScroll)
 
         adLists = SongAdapter(this)
         adSongs = SongAdapter(this)
@@ -1088,6 +1129,8 @@ class MainActivity : Activity() {
         btnShuffle.setOnClickListener { service?.toggleShuffle() }
         btnRepeat.setOnClickListener { service?.cycleRepeat() }
         btnAdd.setOnClickListener { toggleFavoriteCurrent() }
+        btnLyricsOnline.setOnClickListener { service?.findLyricsOnline() }
+        btnLyricsImport.setOnClickListener { openLyricsFilePicker() }
 
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -1132,6 +1175,21 @@ class MainActivity : Activity() {
         render()
     }
 
+    private fun openLyricsFilePicker() {
+        val songId = service?.current?.id
+        if (songId == null) {
+            Toast.makeText(this, R.string.lyrics_no_song, Toast.LENGTH_SHORT).show()
+            return
+        }
+        pendingLyricsSongId = songId
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/plain", "application/x-subrip"))
+        }
+        startActivityForResult(intent, REQ_LYRICS_FILE)
+    }
+
     private fun openNow() {
         if (nowOpen || service?.current == null) return
         nowOpen = true
@@ -1158,6 +1216,7 @@ class MainActivity : Activity() {
     private fun render() {
         val s = service ?: return
         val song = s.current
+        updateLyrics(s, s.position(), force = true)
 
         // mini player
         miniPlayer.visibility = if (song != null) View.VISIBLE else View.GONE
@@ -1219,6 +1278,77 @@ class MainActivity : Activity() {
             adSongs.setPlaying(tag)
             adSearch.setPlaying(tag)
             adDetail.setPlaying(tag)
+        }
+    }
+
+    private fun updateLyrics(
+        playerService: PlayerService,
+        positionMs: Int,
+        force: Boolean = false
+    ) {
+        val songId = playerService.current?.id ?: -1L
+        val document = playerService.lyricsDocument
+        val status = playerService.lyricsStatus
+        val activeLine = document?.lineAt(positionMs) ?: -1
+        if (!force && songId == lastLyricsSongId && activeLine == lastLyricsLine &&
+            status == lastLyricsStatus
+        ) return
+
+        lastLyricsSongId = songId
+        lastLyricsLine = activeLine
+        lastLyricsStatus = status
+        btnLyricsOnline.isEnabled = songId >= 0
+        btnLyricsImport.isEnabled = songId >= 0
+        lyricsStatusText.text = when (status) {
+            PlayerService.LyricsStatus.NONE -> getString(R.string.lyrics_hint)
+            PlayerService.LyricsStatus.LOADING -> getString(R.string.lyrics_loading)
+            PlayerService.LyricsStatus.AVAILABLE -> ""
+            PlayerService.LyricsStatus.NOT_FOUND -> getString(R.string.lyrics_not_found)
+            PlayerService.LyricsStatus.ERROR -> getString(R.string.lyrics_error)
+        }
+        if (document == null) {
+            lyricsText.text = ""
+            lyricsScroll.scrollTo(0, 0)
+            return
+        }
+
+        if (!document.isSynced) {
+            lyricsText.text = document.lines.joinToString("\n") { it.text }
+            lyricsScroll.scrollTo(0, 0)
+            return
+        }
+
+        val content = SpannableStringBuilder()
+        document.lines.forEachIndexed { index, line ->
+            if (index > 0) content.append('\n')
+            val start = content.length
+            content.append(line.text)
+            if (index == activeLine) {
+                content.setSpan(
+                    ForegroundColorSpan(0xFFFFFFFF.toInt()),
+                    start,
+                    content.length,
+                    SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                content.setSpan(
+                    StyleSpan(Typeface.BOLD),
+                    start,
+                    content.length,
+                    SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
+        }
+        lyricsText.text = content
+        if (activeLine >= 0) {
+            val activeOffset = document.lines.take(activeLine).sumOf { it.text.length + 1 }
+            lyricsText.post {
+                val layout = lyricsText.layout ?: return@post
+                val lineTop = layout.getLineTop(layout.getLineForOffset(activeOffset))
+                lyricsScroll.smoothScrollTo(
+                    0,
+                    (lineTop - lyricsScroll.height / 2).coerceAtLeast(0)
+                )
+            }
         }
     }
 
