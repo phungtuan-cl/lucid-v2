@@ -8,10 +8,15 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.content.res.ColorStateList
 import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
+import android.graphics.drawable.Icon
 import android.media.AudioManager
 import android.media.MediaScannerConnection
 import android.media.audiofx.AudioEffect
@@ -23,6 +28,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.text.Editable
+import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.TextWatcher
 import android.text.style.ForegroundColorSpan
@@ -65,7 +71,11 @@ class MainActivity : Activity() {
         const val REQ_LYRICS_FILE = 2
         const val REQ_YOUTUBE_SIGN_IN = 3
         const val REQ_YOUTUBE_AUTH = 4
+        const val REQ_APPEARANCE_BACKGROUND = 5
+        const val REQ_APPEARANCE_LOGO = 6
         const val YOUTUBE_MENU_ID = 4
+        const val APPEARANCE_MENU_ID = 5
+        const val CUSTOM_SHORTCUT_ID = "lucid-player-custom-logo"
         const val TAB_LISTS = 0
         const val TAB_SONGS = 1
         const val TAB_ARTISTS = 2
@@ -77,6 +87,7 @@ class MainActivity : Activity() {
     private var service: PlayerService? = null
     private var songs: List<Song> = emptyList()
     private lateinit var store: LibraryStore
+    private lateinit var appearanceStore: AppearanceStore
     private lateinit var youtubeStore: YouTubeMusicStore
     private lateinit var audio: AudioManager
     private val handler = Handler(Looper.getMainLooper())
@@ -106,8 +117,11 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- views: gốc + trang chủ
     private lateinit var root: FrameLayout
+    private lateinit var customBackground: ImageView
+    private lateinit var backgroundScrim: View
     private lateinit var homeRoot: View
     private lateinit var titleBar: View
+    private lateinit var customLogo: ImageView
     private lateinit var searchBar: View
     private lateinit var searchInput: EditText
     private lateinit var btnSearch: ImageButton
@@ -158,6 +172,7 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- views: quét nhạc
     private lateinit var scanRoot: View
+    private lateinit var scanHeader: View
     private lateinit var scanBack: ImageButton
     private lateinit var scanNote: ImageView
     private lateinit var scanSpinner: ProgressBar
@@ -241,6 +256,7 @@ class MainActivity : Activity() {
         volumeControlStream = AudioManager.STREAM_MUSIC
         audio = getSystemService(AudioManager::class.java)
         store = LibraryStore(this)
+        appearanceStore = AppearanceStore(this)
         youtubeStore = YouTubeMusicStore(this)
 
         bindViews()
@@ -251,6 +267,7 @@ class MainActivity : Activity() {
         setupNowPlaying()
 
         showTab(TAB_LISTS)
+        applyAppearance()
         renderLibrary()
 
         // Xin quyền ngay khi mở app: đọc nhạc + (Android 13+) POST_NOTIFICATIONS
@@ -294,6 +311,30 @@ class MainActivity : Activity() {
                 pendingLyricsUri = uri
             } else {
                 currentService.importLyrics(pendingLyricsSongId, uri)
+            }
+            return
+        }
+        if (requestCode == REQ_APPEARANCE_BACKGROUND || requestCode == REQ_APPEARANCE_LOGO) {
+            if (resultCode != RESULT_OK) return
+            val uri = data?.data ?: return
+            val slot = if (requestCode == REQ_APPEARANCE_BACKGROUND) {
+                AppearanceImageSlot.BACKGROUND
+            } else {
+                AppearanceImageSlot.LOGO
+            }
+            try {
+                val file = appearanceStore.importImage(contentResolver, uri, slot)
+                applyAppearance()
+                if (slot == AppearanceImageSlot.LOGO) {
+                    AppearanceImage.decode(file, 512)?.let(::createOrUpdateHomeShortcut)
+                }
+                Toast.makeText(this, R.string.appearance_image_saved, Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(
+                    this,
+                    e.message ?: getString(R.string.appearance_image_error),
+                    Toast.LENGTH_LONG
+                ).show()
             }
             return
         }
@@ -357,8 +398,11 @@ class MainActivity : Activity() {
 
     private fun bindViews() {
         root = v(R.id.root)
+        customBackground = v(R.id.customBackground)
+        backgroundScrim = v(R.id.backgroundScrim)
         homeRoot = v(R.id.homeRoot)
         titleBar = v(R.id.titleBar)
+        customLogo = v(R.id.customLogo)
         searchBar = v(R.id.searchBar)
         searchInput = v(R.id.searchInput)
         btnSearch = v(R.id.btnSearch)
@@ -399,6 +443,7 @@ class MainActivity : Activity() {
         detailEmpty = v(R.id.detailEmpty)
 
         scanRoot = v(R.id.scanRoot)
+        scanHeader = v(R.id.scanHeader)
         scanBack = v(R.id.scanBack)
         scanNote = v(R.id.scanNote)
         scanSpinner = v(R.id.scanSpinner)
@@ -605,6 +650,9 @@ class MainActivity : Activity() {
         }
         for (k in tabViews.indices) {
             tabViews[k].alpha = if (k == i) 1f else 0.55f
+            tabViews[k].setTextColor(
+                if (k == i) appearanceStore.accentColor ?: Palette.DEFAULT else Color.WHITE
+            )
         }
         placeIndicator(true)
         updateEmpty()
@@ -917,6 +965,7 @@ class MainActivity : Activity() {
         pm.menu.add(0, 2, 1, R.string.menu_effect)
         pm.menu.add(0, 3, 2, R.string.menu_sleep)
         pm.menu.add(0, YOUTUBE_MENU_ID, 3, R.string.youtube_sync)
+        pm.menu.add(0, APPEARANCE_MENU_ID, 4, R.string.menu_appearance)
         pm.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> {
@@ -935,10 +984,177 @@ class MainActivity : Activity() {
                     connectYouTube()
                     true
                 }
+                APPEARANCE_MENU_ID -> {
+                    showAppearanceMenu()
+                    true
+                }
                 else -> false
             }
         }
         pm.show()
+    }
+
+    private fun showAppearanceMenu() {
+        val options = arrayOf(
+            getString(R.string.appearance_color),
+            getString(R.string.appearance_background),
+            getString(R.string.appearance_logo),
+            getString(R.string.appearance_reset)
+        )
+        AlertDialog.Builder(this)
+            .setTitle(R.string.appearance_title)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showAccentColorDialog()
+                    1 -> openAppearanceImagePicker(AppearanceImageSlot.BACKGROUND)
+                    2 -> openAppearanceImagePicker(AppearanceImageSlot.LOGO)
+                    3 -> confirmAppearanceReset()
+                }
+            }
+            .show()
+    }
+
+    private fun showAccentColorDialog() {
+        val input = EditText(this).apply {
+            hint = getString(R.string.appearance_color_hint)
+            inputType = InputType.TYPE_CLASS_TEXT
+            setSingleLine(true)
+            appearanceStore.accentColor?.let {
+                setText("#%06X".format(0xFFFFFF and it))
+            }
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.appearance_color)
+            .setView(input)
+            .setPositiveButton(android.R.string.ok, null)
+            .setNegativeButton(R.string.cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val value = input.text.toString().trim()
+                if (!value.matches(Regex("^#[0-9A-Fa-f]{6}$"))) {
+                    input.error = getString(R.string.appearance_invalid_color)
+                    return@setOnClickListener
+                }
+                appearanceStore.setAccentColor(Color.parseColor(value))
+                applyAppearance()
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun openAppearanceImagePicker(slot: AppearanceImageSlot) {
+        val requestCode = if (slot == AppearanceImageSlot.BACKGROUND) {
+            REQ_APPEARANCE_BACKGROUND
+        } else {
+            REQ_APPEARANCE_LOGO
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/jpeg", "image/png", "image/svg+xml"))
+        }
+        startActivityForResult(intent, requestCode)
+    }
+
+    private fun confirmAppearanceReset() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.appearance_reset)
+            .setMessage(R.string.appearance_reset_confirm)
+            .setPositiveButton(R.string.appearance_reset) { _, _ ->
+                appearanceStore.reset()
+                applyAppearance()
+                if (!updateCustomShortcutWithDefaultIcon()) {
+                    Toast.makeText(this, R.string.appearance_shortcut_reset_failed, Toast.LENGTH_LONG).show()
+                }
+                Toast.makeText(this, R.string.appearance_reset_done, Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun applyAppearance() {
+        val backgroundFile = appearanceStore.imageFile(AppearanceImageSlot.BACKGROUND)
+        if (backgroundFile != null) {
+            val bitmap = AppearanceImage.decode(backgroundFile, 2048)
+            customBackground.setImageBitmap(bitmap)
+            customBackground.visibility = View.VISIBLE
+            backgroundScrim.visibility = View.VISIBLE
+            glow.visibility = View.GONE
+            scanHeader.setBackgroundColor(Color.TRANSPARENT)
+        } else {
+            customBackground.setImageDrawable(null)
+            customBackground.visibility = View.GONE
+            backgroundScrim.visibility = View.GONE
+            glow.visibility = View.VISIBLE
+            scanHeader.setBackgroundResource(R.drawable.bg_scan_header)
+        }
+
+        val logoFile = appearanceStore.imageFile(AppearanceImageSlot.LOGO)
+        if (logoFile != null) {
+            customLogo.setImageBitmap(AppearanceImage.decode(logoFile, 512))
+            customLogo.visibility = View.VISIBLE
+        } else {
+            customLogo.setImageDrawable(null)
+            customLogo.visibility = View.GONE
+        }
+
+        val accent = appearanceStore.accentColor ?: Palette.DEFAULT
+        val tint = ColorStateList.valueOf(accent)
+        tabIndicator.backgroundTintList = tint
+        tabViews.forEachIndexed { index, view ->
+            view.setTextColor(if (index == tabIndex) accent else Color.WHITE)
+        }
+        listOf(adLists, adSongs, adArtists, adAlbums, adSearch, adDetail)
+            .forEach { it.setAccentColor(accent) }
+        miniProgress.progressTintList = tint
+        seek.progressTintList = tint
+        seek.thumbTintList = tint
+        volume.progressTintList = tint
+        volume.thumbTintList = tint
+        btnPlayAll.backgroundTintList = tint
+        scanButton.backgroundTintList = tint
+        scanButton.setTextColor(if (Color.luminance(accent) > 0.5f) 0xFF1A0F3D.toInt() else Color.WHITE)
+        btnLyricsOnline.backgroundTintList = tint
+        btnLyricsImport.backgroundTintList = tint
+        glow.setAccent(appearanceStore.accentColor ?: Palette.accent(shownArt))
+    }
+
+    private fun createOrUpdateHomeShortcut(bitmap: Bitmap) {
+        val manager = getSystemService(ShortcutManager::class.java)
+        if (!manager.isRequestPinShortcutSupported) {
+            Toast.makeText(this, R.string.appearance_shortcut_unsupported, Toast.LENGTH_LONG).show()
+            return
+        }
+        val shortcut = ShortcutInfo.Builder(this, CUSTOM_SHORTCUT_ID)
+            .setShortLabel(getString(R.string.app_name))
+            .setActivity(ComponentName(this, MainActivity::class.java))
+            .setIcon(Icon.createWithBitmap(bitmap))
+            .setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
+            .build()
+        val success = if (manager.pinnedShortcuts.any { it.id == CUSTOM_SHORTCUT_ID }) {
+            manager.updateShortcuts(listOf(shortcut))
+        } else {
+            manager.requestPinShortcut(shortcut, null)
+        }
+        if (success) {
+            Toast.makeText(this, R.string.appearance_shortcut_added, Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, R.string.appearance_shortcut_unsupported, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun updateCustomShortcutWithDefaultIcon(): Boolean {
+        val manager = getSystemService(ShortcutManager::class.java)
+        if (manager.pinnedShortcuts.none { it.id == CUSTOM_SHORTCUT_ID }) return true
+        val shortcut = ShortcutInfo.Builder(this, CUSTOM_SHORTCUT_ID)
+            .setShortLabel(getString(R.string.app_name))
+            .setActivity(ComponentName(this, MainActivity::class.java))
+            .setIcon(Icon.createWithResource(this, R.mipmap.ic_launcher))
+            .setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
+            .build()
+        return manager.updateShortcuts(listOf(shortcut))
     }
 
     private fun connectYouTube() {
@@ -1454,7 +1670,7 @@ class MainActivity : Activity() {
                 miniArt.scaleType = ImageView.ScaleType.CENTER_INSIDE
                 miniArt.setImageResource(R.drawable.ic_music_note)
             }
-            glow.setAccent(Palette.accent(art))
+            glow.setAccent(appearanceStore.accentColor ?: Palette.accent(art))
         }
 
         val dur = s.duration()

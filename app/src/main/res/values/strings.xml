@@ -52,6 +52,21 @@
     <string name="menu_scan">Quét nhạc</string>
     <string name="menu_effect">Hiệu ứng âm thanh</string>
     <string name="menu_sleep">Hẹn giờ tắt nhạc</string>
+    <string name="menu_appearance">Tùy chỉnh giao diện</string>
+    <string name="appearance_title">Tùy chỉnh giao diện</string>
+    <string name="appearance_color">Màu nhấn</string>
+    <string name="appearance_background">Ảnh nền</string>
+    <string name="appearance_logo">Logo và shortcut màn hình chính</string>
+    <string name="appearance_reset">Đặt lại giao diện</string>
+    <string name="appearance_color_hint">Nhập mã màu hex, ví dụ #6B3FA0</string>
+    <string name="appearance_invalid_color">Mã màu không hợp lệ. Hãy dùng định dạng #RRGGBB.</string>
+    <string name="appearance_image_saved">Đã cập nhật hình ảnh</string>
+    <string name="appearance_image_error">Không thể mở hình ảnh đã chọn.</string>
+    <string name="appearance_reset_done">Đã đặt lại giao diện</string>
+    <string name="appearance_reset_confirm">Xóa màu nhấn, ảnh nền và logo tùy chỉnh?</string>
+    <string name="appearance_shortcut_unsupported">Launcher hiện tại không hỗ trợ ghim shortcut.</string>
+    <string name="appearance_shortcut_added">Đã yêu cầu ghim shortcut tùy chỉnh</string>
+    <string name="appearance_shortcut_reset_failed">Không thể cập nhật shortcut đã ghim về logo mặc định.</string>
     <string name="no_effect">Máy không có bộ chỉnh âm thanh hệ thống</string>
 
     <string name="scan_title">Quét nhạc</string>

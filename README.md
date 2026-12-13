@@ -17,6 +17,9 @@ without requiring an online music service.
 - Use the sleep timer and the system audio effects panel, when supported by
   your device.
 - Scan for local audio and exclude folders or tracks shorter than 60 seconds.
+- Customize the accent color, app background, and in-app logo with JPG, PNG,
+  or SVG images. A custom logo can also be pinned as a home-screen shortcut
+  when the launcher supports it; Android keeps the installed app icon unchanged.
 - On Android 16 and later, show a playback progress Live Update while music
   is playing.
 
