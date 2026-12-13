@@ -1,25 +1,59 @@
-# Lucid Player 2.0
+# Lucid Player
 
-Trình phát nhạc offline cho Android 8+ (compileSdk 36, targetSdk 36 = Android 16).
+Lucid Player is an offline music player for Android. It scans audio stored on
+your device and provides a focused library, playlists, and playback controls
+without requiring an online music service.
+
+## Features
+
+- Browse songs, artists, albums, folders, and playlists.
+- Search your local music library.
+- View recently played songs and newly added music.
+- Create playlists and manage favorites.
+- Play a selection or an entire list, shuffle playback, and repeat a track or
+  queue.
+- Control playback from the app, the notification, and Android media controls.
+- See embedded album artwork when it is available.
+- Use the sleep timer and the system audio effects panel, when supported by
+  your device.
+- Scan for local audio and exclude folders or tracks shorter than 60 seconds.
+- On Android 16 and later, show a playback progress Live Update while music
+  is playing.
+
+Lucid Player publishes playback metadata and state through Android's media
+session. Compatible system interfaces and device software may use this
+information for lock-screen controls or media surfaces, such as vivo Origin
+Island on supported devices. The exact appearance and availability of these
+surfaces are controlled by Android and the device manufacturer.
+
+## Requirements
+
+- Android 8.0 (API 26) or later.
+- Android Studio with Android SDK 36 to build the app.
+- JDK 17, Android Gradle Plugin 8.9.1, and Gradle 8.11.1.
 
 ## Build
-- Android Studio (Meerkat 2024.3.1 Patch 1 trở lên): File > Open > Build > Build APK(s)
-- Hoặc đẩy lên GitHub: tab Actions > Build APK > tải artifact LucidPlayer-apk
-- Cài vào máy: adb install -r app-debug.apk
 
-Yêu cầu: AGP 8.9.1, Gradle 8.11.1, JDK 17.
+Open the repository root in Android Studio and build the `app` configuration,
+or run the following command from the repository root after installing Gradle
+8.11.1 and configuring the Android SDK:
 
-## Cấu trúc giao diện (theo video vivo Music + giao diện Lucid bản đầu)
-- Thư viện: 4 tab Danh sách / Bài hát / Nghệ sĩ / Album, tìm kiếm, menu ba chấm
-- Mini player ở đáy (thanh tiến trình, phát/tiếp, hàng chờ); chạm để mở màn Đang phát
-- Đang phát: giữ nguyên giao diện Lucid bản đầu (ảnh bìa, tiêu đề, nút +, thanh tiến trình, điều khiển, âm lượng)
-  - nút + = thêm/bỏ Yêu thích
-- Chi tiết album / nghệ sĩ / thư mục / danh sách phát, có nút Phát tất cả
-- Quét nhạc: lọc bài dưới 60 giây, bỏ qua thư mục
-- Menu: Quét nhạc, Hiệu ứng âm thanh, Hẹn giờ tắt nhạc
-- Nhấn giữ một bài: thêm Yêu thích / thêm vào danh sách phát
+```shell
+gradle assembleDebug --no-daemon
+```
 
-## Thông báo phát nhạc
-- MediaSessionCompat (androidx.media) gắn vào Notification.MediaStyle
-- MediaMetadata đầy đủ: tên bài, ca sĩ, album, thời lượng, ảnh bìa (ALBUM_ART, ART, DISPLAY_ICON)
-- Android 16 (API 36+): xin Live Update (setRequestPromotedOngoing + setShortCriticalText)
+The debug APK is written to:
+
+```text
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+This repository does not include a Gradle wrapper. GitHub Actions installs
+Gradle 8.11.1, builds the debug APK on pushes and manual dispatches, and
+publishes it as the `LucidPlayer-apk` workflow artifact.
+
+## Permissions
+
+Lucid Player requests access to audio on your device so it can build and scan
+your local music library. It also uses notification and foreground-service
+permissions for playback notifications and background music playback.
