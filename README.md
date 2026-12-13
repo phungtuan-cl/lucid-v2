@@ -32,8 +32,14 @@ surfaces are controlled by Android and the device manufacturer.
 ## Requirements
 
 - Android 8.0 (API 26) or later.
+- Android application ID: `logzince.player`.
 - Android Studio with Android SDK 36 to build the app.
 - JDK 17, Android Gradle Plugin 8.9.1, and Gradle 8.11.1.
+
+The YouTube OAuth Android client must be registered for `logzince.player` and
+the signing certificate used by the build. This application ID differs from
+the previous `com.lucid.player`, so Android installs it as a separate app
+instead of updating the older package.
 
 ## Build
 

@@ -7,7 +7,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.lucid.player"
+        applicationId = "logzince.player"
         minSdk = 26
         targetSdk = 36
         versionCode = 2
