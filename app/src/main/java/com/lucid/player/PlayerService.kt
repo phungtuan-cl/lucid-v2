@@ -171,6 +171,11 @@ class PlayerService : Service() {
         notifications.createNotificationChannel(channel)
 
         session = MediaSessionCompat(this, "LucidPlayer")
+        session.setFlags(
+            MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS or
+                MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS
+        )
+        session.setPlaybackToLocal(AudioManager.STREAM_MUSIC)
         session.setCallback(object : MediaSessionCompat.Callback() {
             override fun onPlay() {
                 play()
@@ -741,7 +746,7 @@ class PlayerService : Service() {
             .coerceIn(0, 1_000)
         val style = Notification.ProgressStyle()
             .setProgress(progress)
-            .setProgressTrackerIcon(Icon.createWithResource(this, R.drawable.ic_music_note))
+            .setProgressTrackerIcon(Icon.createWithResource(this, R.drawable.ic_audio_wave))
 
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
@@ -752,6 +757,7 @@ class PlayerService : Service() {
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setOngoing(true)
+            .setLargeIcon(art)
             .setStyle(style)
             .addExtras(Bundle().apply {
                 putBoolean("android.requestPromotedOngoing", true)
